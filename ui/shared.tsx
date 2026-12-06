@@ -13,10 +13,14 @@ export function Field({name,shortName,children}:{name:string;shortName?:string;c
   </label>;
 }
 export function Meter({value,max,label}:{value:number;max:number;label:string}){return <span class="meter" role="meter" aria-label={label} aria-valuenow={value} aria-valuemin={0} aria-valuemax={max}><i style={{width:Math.min(100,100*value/Math.max(1,max))+'%'}}/></span>;}
-export function Sheet({title,close,children,open=true}:{title:string;close:()=>void;children:ComponentChildren;open?:boolean}){
+export function Sheet({title,close,children,footer,open=true}:{title:string;close:()=>void;children:ComponentChildren;footer?:ComponentChildren;open?:boolean}){
   const ref=useRef<HTMLDialogElement>(null);
   useEffect(()=>{if(!open)return;const d=ref.current!;const old=document.activeElement as HTMLElement;d.showModal();return()=>{d.close();old?.focus();};},[open]);
-  return <dialog ref={ref} onCancel={e=>{e.preventDefault();close();}} aria-label={title}><div class="sheet-head"><h2>{title}</h2><button aria-label="Close dialog" onClick={close}>×</button></div><ScrollPanel label={title}>{children}</ScrollPanel></dialog>;
+  return <dialog ref={ref} onCancel={e=>{e.preventDefault();close();}} aria-label={title}>
+    <div class="sheet-head"><h2>{title}</h2><button aria-label="Close dialog" onClick={close}>×</button></div>
+    <ScrollPanel label={title}>{children}</ScrollPanel>
+    {footer&&<footer class="sheet-footer">{footer}</footer>}
+  </dialog>;
 }
 export function Viewport({data}:{data:ViewData}){
   const host=useRef<HTMLDivElement>(null),hud=useRef<HTMLCanvasElement>(null),latest=useRef(data);

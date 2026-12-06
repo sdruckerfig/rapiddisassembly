@@ -22,6 +22,7 @@ function FittingPanel({name,active,children}:{name:FittingTab;active:FittingTab;
 export function Yard({library,save,initial,back,reduced,testRefit,refitSize}:{testRefit?:(b:Blueprint)=>void;refitSize?:number;library:Blueprint[];save:(b:Blueprint)=>void;initial:Blueprint;back:()=>void;reduced:boolean}){
   const [b,set]=useState(clone(initial)),[tab,tabTo]=useState<FittingTab>('Systems'),[cut,toggle]=useState(false),[message,note]=useState(''),[zoom,setZoom]=useState(1);
   const [studio,showStudio]=useState(false);
+  const modelAction=b.photoHull?'Edit custom model':'Create or import ship model';
   const [viewReset,resetView]=useState(0);
   const zoomBy=(factor:number)=>setZoom(current=>Math.max(.65,Math.min(3,current*factor)));
   const [pane,setPane]=useState('Hull');
@@ -74,8 +75,14 @@ export function Yard({library,save,initial,back,reduced,testRefit,refitSize}:{te
             <Field name="Technology" shortName="Tech"><select value={b.tech} onChange={e=>edit(x=>x.tech=+e.currentTarget.value)}>
               {[1,2,3,4,5,6].map(level=><option key={level}>{level}</option>)}
             </select></Field>
+            <button type="button" class="model-studio-button" aria-haspopup="dialog" aria-label={modelAction}
+              title={modelAction} onClick={()=>showStudio(true)}>
+              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor"
+                stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+                <path d="m12 2 9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10"/>
+              </svg>
+            </button>
           </div>
-          <button class="model-studio-button" onClick={()=>showStudio(true)}>{b.photoHull?'Edit custom model':'Create or import ship model'}</button>
           <div class={'volume '+(v.free<0?'invalid':'')}><span>Internal volume</span><strong>{v.free.toFixed(2)} / {v.capacity} free</strong></div>
         </div>
         <HullStudio open={studio} fit={b} apply={h=>{edit(x=>{if(h)x.photoHull=h;else delete x.photoHull;});note('Hull updated. Save blueprint to keep it.');}}

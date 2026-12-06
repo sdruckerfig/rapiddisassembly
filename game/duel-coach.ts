@@ -28,6 +28,7 @@ export function replayHighlights(events:Event[],shipId:string) {
 
 export function describeMoment(event:Event,ships:Ship[]) {
   const name=(id:string)=>ships.find(h=>h.id===id)?.fit.name??id;
+  if(event.kind==='destroy')return name(event.to)+' broke apart.';
   if(event.kind==='intercept')return name(event.from)+' intercepted '+name(event.to)+'’s '+event.text.split('intercepted ').pop()+'.';
   if(event.kind==='hit'){
     const hit=event.text.match(/^(.+) · sector (\d+) absorbed (\d+) · hull −(\d+)$/);

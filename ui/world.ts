@@ -11,6 +11,7 @@ import {Vector3,Matrix} from '@babylonjs/core/Maths/math.vector';
 import {Color3,Color4} from '@babylonjs/core/Maths/math.color';
 import {HemisphericLight} from '@babylonjs/core/Lights/hemisphericLight';
 import {DirectionalLight} from '@babylonjs/core/Lights/directionalLight';
+import {PointLight} from '@babylonjs/core/Lights/pointLight';
 import {StandardMaterial} from '@babylonjs/core/Materials/standardMaterial';
 import {CubeTexture} from '@babylonjs/core/Materials/Textures/cubeTexture';
 import '@babylonjs/core/Materials/Textures/Loaders/envTextureLoader';
@@ -25,7 +26,8 @@ import type {ViewData} from './space-types.ts';
 import type {Frame,Pose} from '../game/state.ts';
 import {coastTrack,frameAt,predict} from '../game/combat.ts';
 import {equipMounts} from './hardpoints.ts';
-import {battleFov,battleHullScale,fleetCamera,metersPerSceneUnit} from './director.ts';
+import {battleFov,battleHullScale,breakupDuration,breakupLead,fleetCamera,metersPerSceneUnit,wreckAge} from './director.ts';
+import {drawRupture,drawWreckContact,HullWreckage} from './wreckage.ts';
 import {environment} from './environment.ts';
 type V={x:number;y:number};
 const GOLD='#efb778',BLUE='#64e1e0',WHITE='#f7ecd6';
@@ -38,6 +40,8 @@ export function initialFrame(d:ViewData):Frame{
   return d.frame??{t:0,ships:d.state?.ships.map(h=>({id:h.id,x:h.x,y:h.y,a:h.a,hp:h.hp,fuel:h.fuel,vx:h.vx,vy:h.vy,side:h.side,status:h.status,burn:false}))??[],contacts:d.state?.contacts??[]};
 }
 export class FlightView{
+  private readonly wreckage=new WeakMap<TransformNode,HullWreckage>();
+  private blastLight?:PointLight;
   private readonly labelFamily:string;
   private readonly readoutFont:string;
   canvas:HTMLCanvasElement; hud:HTMLCanvasElement;ctx:CanvasRenderingContext2D;
@@ -162,23 +166,54 @@ export class FlightView{
     if(this.lastMode!==d.mode||this.viewReset!==(d.viewReset??0)){this.viewReset=d.viewReset??0;this.pan=0;this.tilt=0;this.lastMode=d.mode;}
     const currentHull=yard?(d.fit!.photoHull?'yard-custom':'yard-'+d.fit!.size):'';
     let inspectedHardpoint:TransformNode|undefined;
-    let shot:ReturnType<typeof fleetCamera>|undefined;
+    const now=d.time??0,losses=d.losses??[];
+    const wrecks=new Map<string,number>(),renderedWrecks=new Set<string>();
+    const shot=!yard&&!plot&&fr.ships.length?fleetCamera(fr,now,d.ship?.id??fr.ships[0].id,d.reduced,d.event,
+      {aspect:w/h,pan:this.pan,tilt:this.tilt,target:d.order?.target,losses}):undefined;
+    if(shot&&!scene&&d.mode==='cinema'&&losses.length&&!d.reduced){
+      this.origin={x:shot.x,y:shot.y};
+      this.scale=2*Math.tan(battleFov/2)*shot.radius*metersPerSceneUnit*w/h/d.zoom;
+    }
     const visibleNodes=new Set<string>(yard?[currentHull]:[]);
     if(yard)void this.model(currentHull,'kestrel-'+d.fit!.size,d.fit);
     for(const p of fr.ships){
       const ship=d.state!.ships.find(s=>s.id===p.id)!;
+      const loss=losses.find(e=>e.to===p.id);
+      const age=wreckAge(p,loss,now);
+      if(age!==undefined)wrecks.set(p.id,d.reduced?breakupDuration:age);
       const level=ship.fit.photoHull?0:plot?(fr.ships.length>4?2:1):p.id===d.ship?.id||fr.ships.length<=4?0:1;
       const modelKey=p.id+'@'+level;
       void this.model(modelKey,(ship.station?'station':(ship.original?'sable-':'kestrel-')+ship.fit.size)+(level?'-lod'+level:''),ship.station?undefined:ship.fit);
       const n=this.nodes.get(modelKey)??(ship.fit.photoHull?undefined:this.nodes.get(p.id+'@1')??this.nodes.get(p.id+'@2'));if(!n)continue;if(!ship.station&&n.name===modelKey){const banks=equipMounts(n,ship.fit,scene!,ship.original);
-        if(p.id===d.ship?.id)inspectedHardpoint=banks.getChildTransformNodes(true)[d.plotMount??0];}
+        if(age===undefined&&p.id===d.ship?.id)inspectedHardpoint=banks.getChildTransformNodes(true)[d.plotMount??0];}
       if(p.status!=='away')visibleNodes.add(n.name);n.position.copyFrom(this.point(p));n.rotation.y=p.a;
       const factor=battleHullScale(ship.fit.size);
-      n.scaling.setAll(factor);n.rotation.x=p.status==='wreck'?.65:0;
+      n.scaling.setAll(factor);
       if(n.metadata!==p.burn){for(const k of n.getChildMeshes())if(k.name.startsWith('exhaust'))k.setEnabled(p.burn);n.metadata=p.burn;}
+      let fragments=this.wreckage.get(n);
+      if(!fragments&&(age!==undefined||loss&&now>=loss.t-breakupLead)){
+        fragments=new HullWreckage(n,p.id);this.wreckage.set(n,fragments);
+      }
+      fragments?.pose(wrecks.get(p.id));
+      if(age!==undefined&&fragments?.hasFragments)renderedWrecks.add(p.id);
     }
     for(const [key,node] of this.nodes)if(node.isEnabled(false)!==visibleNodes.has(key))node.setEnabled(visibleNodes.has(key));
     if(scene&&cam){
+      if(losses.length&&!plot&&!d.reduced&&!this.blastLight){
+        const light=this.blastLight=new PointLight('Hull rupture',Vector3.Zero(),scene);
+        light.diffuse=new Color3(1,.37,.09);light.range=3.5;light.radius=.14;
+      }
+      if(this.blastLight){
+        this.blastLight.intensity=0;
+        for(const [id,age] of wrecks){
+          if(plot||d.reduced||age>1.8)continue;
+          const intensity=2.8*Math.exp(-2.4*age);
+          if(intensity<=this.blastLight.intensity)continue;
+          this.blastLight.position.copyFrom(this.point(fr.ships.find(p=>p.id===id)!));
+          this.blastLight.position.y+=.14;
+          this.blastLight.intensity=intensity;
+        }
+      }
       this.decor?.showDock(yard,w/h);
       if(yard){
         const node=this.nodes.get(currentHull),fit=d.fit!;
@@ -195,8 +230,7 @@ export class FlightView{
       }else if(plot){
         cam.mode=Camera.ORTHOGRAPHIC_CAMERA;cam.setTarget(Vector3.Zero());cam.alpha=Math.PI/2;cam.beta=.0001;cam.radius=80;
         const half=this.scale/metersPerSceneUnit/2;cam.orthoLeft=-half;cam.orthoRight=half;cam.orthoTop=half*h/w;cam.orthoBottom=-half*h/w;
-      }else{
-        shot=fleetCamera(fr,d.time??0,d.ship?.id??fr.ships[0].id,d.reduced,d.event,{aspect:w/h,pan:this.pan,tilt:this.tilt,target:d.order?.target});
+      }else if(shot){
         cam.mode=Camera.PERSPECTIVE_CAMERA;cam.fov=battleFov;
         cam.setTarget(this.point(shot),false,false,true);
         cam.alpha=shot.alpha;cam.beta=shot.beta;cam.radius=shot.radius/d.zoom;
@@ -209,7 +243,7 @@ export class FlightView{
         const {sky,shield,surface}=this.decor;sky.setEnabled(!plot);sky.position.copyFrom(cam.target);
         shield.setEnabled(false);
         const hit=d.event?(d.event.kind==='hit'?d.event:undefined):d.replay?.events.filter(e=>e.kind==='hit'&&(d.time??0)>=e.t&&(d.time??0)-e.t<.8).at(-1);
-        if(!plot&&!yard&&hit&&!d.reduced){const victim=fr.ships.find(p=>p.id===hit.to),source=fr.ships.find(p=>p.id===hit.from);
+        if(!plot&&!yard&&hit&&!d.reduced&&!wrecks.has(hit.to)){const victim=fr.ships.find(p=>p.id===hit.to),source=fr.ships.find(p=>p.id===hit.from);
           if(victim&&source){const scale=battleHullScale(d.state!.ships.find(h=>h.id===victim.id)!.fit.size);const bearing=Math.atan2(source.y-victim.y,source.x-victim.x);shield.position.copyFrom(this.point(victim)).addInPlace(new Vector3(Math.cos(bearing)*1.2*scale,.12*scale,-Math.sin(bearing)*1.2*scale));
             shield.rotation.y=bearing;shield.scaling.set(.52*scale,2.4*scale,3.55*scale);surface.alpha=.36*(1-((d.time??0)-hit.t)/.8);shield.setEnabled(true);}}}
       scene.render();
@@ -264,16 +298,31 @@ export class FlightView{
         for(let i=0;i<8;i++)if(mask&(1<<i)){const a=-focus.a+i*Math.PI/4;c.beginPath();c.moveTo(center.x,center.y);c.arc(center.x,center.y,r,a,a+Math.PI/4,false);c.closePath();c.fillStyle='#d8954716';c.fill();c.strokeStyle='#e7aa6140';c.stroke();}
       }
     }
-    if(plot||d.mode==='cinema'){
+    for(const p of fr.ships){
+      const age=wrecks.get(p.id);
+      if(age===undefined||p.status==='away')continue;
+      if(renderedWrecks.has(p.id)&&(d.reduced||age>2.2))continue;
+      const center=this.coords(p,d),ship=d.state!.ships.find(h=>h.id===p.id)!;
+      const length=3*battleHullScale(ship.fit.size)*metersPerSceneUnit;
+      const bow=this.coords({x:p.x+Math.cos(p.a)*length,y:p.y+Math.sin(p.a)*length},d);
+      const dx=bow.x-center.x,dy=bow.y-center.y;
+      const radius=Math.max(10,Math.min(h*.42,Math.hypot(dx,dy))),heading=Math.atan2(dy,dx);
+      if(!renderedWrecks.has(p.id))drawWreckContact(c,center,radius,heading,age);
+      if(!d.reduced)drawRupture(c,center,radius,heading,age);
+    }
+    if(plot||d.mode==='cinema'||wrecks.size){
       const labels:{left:number;right:number;y:number}[]=[];
       for(const p of fr.ships.filter(k=>k.status!=='away')){
-        const ship=d.state!.ships.find(v=>v.id===p.id)!,xy=this.coords(p,d),color=p.side===d.side?BLUE:GOLD;
+        const wreck=wrecks.has(p.id);
+        if(d.mode==='bridge'&&!wreck)continue;
+        if(d.mode==='cinema'&&!d.reduced&&wreck&&(wrecks.get(p.id)??breakupDuration)<1.85)continue;
+        const ship=d.state!.ships.find(v=>v.id===p.id)!,xy=this.coords(p,d),color=wreck?'#c1b3a7':p.side===d.side?BLUE:GOLD;
         if(!plot&&(xy.x<0||xy.x>w||xy.y<0||xy.y>h))continue;
-        if(![0,1,2].some(l=>visibleNodes.has(p.id+'@'+l))){
+        if(!wreck&&![0,1,2].some(l=>visibleNodes.has(p.id+'@'+l))){
           const bow=this.coords({x:p.x+Math.cos(p.a),y:p.y+Math.sin(p.a)},d);
           c.save();c.translate(xy.x,xy.y);c.rotate(Math.atan2(bow.y-xy.y,bow.x-xy.x));c.fillStyle=color;c.beginPath();c.moveTo(13,0);c.lineTo(-10,-6);c.lineTo(-6,0);c.lineTo(-10,6);c.closePath();c.fill();c.restore();}
         const selected=p.id===d.ship?.id,r=selected?21:15;if(plot)this.circle(xy,r,selected?'#72d9d480':'#a2b4b62a');
-        c.fillStyle=color;const label=(p.side===d.side?'● ':'◇ ')+ship.fit.name.toUpperCase();
+        c.fillStyle=color;const label=wreck?'× '+ship.fit.name.toUpperCase()+' · WRECK':(p.side===d.side?'● ':'◇ ')+ship.fit.name.toUpperCase();
         const width=c.measureText(label).width,lx=Math.max(5,Math.min(w-width-4,xy.x+8));
         let ly=Math.max(12,Math.min(h-4,xy.y+r+(ship.station?27:14)));
         for(let i=0;i<labels.length;i++){
@@ -295,7 +344,6 @@ export class FlightView{
         this.path([{x:p.x-4,y:p.y},{x:p.x,y:p.y-4},{x:p.x+4,y:p.y},{x:p.x,y:p.y+4},{x:p.x-4,y:p.y}],'#ff9769');
       }else this.circle(p,3,contact.kind==='plasma'?'#f18cff':GOLD,true);
     }
-    const now=d.time??0;
     if(d.mode==='bridge'&&inspectedHardpoint&&cam&&scene){
       const screen=Vector3.Project(inspectedHardpoint.getAbsolutePosition(),Matrix.IdentityReadOnly,scene.getTransformMatrix(),cam.viewport.toGlobal(w,h));
       if(screen.z>0&&screen.z<1&&screen.x>5&&screen.x<w-5&&screen.y>8&&screen.y<h-8){
@@ -310,14 +358,14 @@ export class FlightView{
       if(selected&&contact){c.font=this.readoutFont;c.fillStyle=WHITE;c.fillText(selected.id+'  /  '+contact.id+'    '+(Math.hypot(selected.x-contact.x,selected.y-contact.y)/1000).toFixed(2)+' km',16,24);}
       if(d.replay&&!d.reduced){
         for(const e of d.replay.events){
-          const age=now-e.t;if(age<0||age>1.25||!['hit','destroy','launch'].includes(e.kind))continue;
+          const age=now-e.t;if(age<0||age>1.25||e.kind!=='launch'&&(e.kind!=='hit'||wrecks.has(e.to)))continue;
           const pose=fr.ships.find(unit=>unit.id===(e.kind==='launch'?e.from:e.to));if(!pose)continue;
-          const p=this.coords(pose,d),large=e.kind==='destroy',size=large?62:25,alpha=1-age/1.25;
+          const p=this.coords(pose,d),size=25,alpha=1-age/1.25;
           if(p.x<0||p.x>w||p.y<0||p.y>h)continue;
           c.save();c.globalCompositeOperation='lighter';c.globalAlpha=alpha*.7;
           const glow=c.createRadialGradient(p.x,p.y,0,p.x,p.y,size*(.3+age));glow.addColorStop(0,'#fff0b5');glow.addColorStop(.24,'#ef802255');glow.addColorStop(1,'#f8770000');
           c.fillStyle=glow;c.fillRect(p.x-size*1.6,p.y-size*1.6,size*3.2,size*3.2);
-          for(let k=0;k<(large?19:7);k++){const angle=k*2.399+e.t*2.1,dist=(10+(k%7)*5)*age*(large?2:1);
+          for(let k=0;k<7;k++){const angle=k*2.399+e.t*2.1,dist=(10+(k%7)*5)*age;
             const dx=Math.cos(angle),dy=Math.sin(angle);this.path([{x:p.x+dx*dist,y:p.y+dy*dist},{x:p.x+dx*(dist+3),y:p.y+dy*(dist+3)}],GOLD);}
           c.restore();
         }
@@ -325,13 +373,15 @@ export class FlightView{
     }
     for(const e of d.replay?.events??[]){
       const age=now-e.t;if(d.event&&e!==d.event)continue;
-      if(age<0||age>(d.reduced?.2:.8)||e.kind!=='hit')continue;
+      const rupture=!plot&&wrecks.has(e.to);
+      const duration=rupture?.16:d.reduced?.2:.8;
+      if(age<0||age>duration||e.kind!=='hit')continue;
       const a=fr.ships.find(p=>p.id===e.from),b=fr.ships.find(p=>p.id===e.to);if(!a||!b)continue;
       let p=this.coords(e.impactFrom??a,d);const q=this.coords(b,d);
       if(!plot&&e.mount!==undefined&&scene&&cam){const root=this.nodes.get(a.id+'@0'),group=root?.getChildTransformNodes(true).find(n=>n.name==='Mounted banks'),socket=group?.getChildTransformNodes(true)[e.mount];
-        if(socket)p=Vector3.Project(socket.getAbsolutePosition(),Matrix.IdentityReadOnly,scene.getTransformMatrix(),cam.viewport.toGlobal(w,h));}c.globalAlpha=Math.max(.08,1-age/.8);
+        if(socket)p=Vector3.Project(socket.getAbsolutePosition(),Matrix.IdentityReadOnly,scene.getTransformMatrix(),cam.viewport.toGlobal(w,h));}c.globalAlpha=Math.max(.08,1-age/duration);
       if(!d.reduced){c.shadowBlur=11;c.shadowColor='#ffb86c';}const rail=e.weapon==='railgun';
-      this.path([p,q],rail?'#c4eaff':'#ffe1a0',rail?[8,5]:[],rail?1:2);this.circle(q,6+age*28,GOLD);c.shadowBlur=0;c.globalAlpha=1;
+      this.path([p,q],rail?'#c4eaff':'#ffe1a0',rail?[8,5]:[],rail?1:2);if(!rupture)this.circle(q,6+age*28,GOLD);c.shadowBlur=0;c.globalAlpha=1;
     }
   }
   dispose(){this.dead=true;this.engine?.stopRenderLoop();cancelAnimationFrame(this.animation);this.observer.disconnect();this.hud.removeEventListener('pointerdown',this.down);this.hud.removeEventListener('pointermove',this.move);this.hud.removeEventListener('pointerup',this.up);this.hud.removeEventListener('lostpointercapture',this.up);this.hud.removeEventListener('pointercancel',this.up);this.hud.removeEventListener('wheel',this.wheel);this.scene?.dispose();this.engine?.dispose();}

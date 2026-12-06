@@ -39,7 +39,12 @@ export const combatMusic=(on:boolean)=>{combat=on;orchestra?.combat(on);};
 export function cue(kind:string,on=true){
   if(!on||!enabled||!context||!effects||context.state!=='running'||document.hidden)return;
   const t=context.currentTime,g=effects;
-  if(kind==='destroy'){noise(g,t,1.25,2300,.32);note(g,'sine',t,.85,90,.26,.01,22);}
+  if(kind==='destroy'){
+    noise(g,t,.17,3900,.22);
+    note(g,'sawtooth',t+.04,.38,175,.10,.012,44);
+    noise(g,t+.16,1.45,1350,.30);
+    note(g,'sine',t+.12,1.6,86,.26,.025,24);
+  }
   else if(kind==='hit'){noise(g,t,.33,1550,.13);note(g,'triangle',t,.24,120,.13,.003,36);}
   else if(kind==='shield'){note(g,'sine',t,.48,580,.09,.004,155);note(g,'triangle',t,.32,410,.05,.012,245);}
   else if(kind==='railgun'){noise(g,t,.085,3200,.18);note(g,'triangle',t,.22,135,.16,.002,31);}

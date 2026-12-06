@@ -56,6 +56,7 @@ html,body { height:100%; overflow:clip; }
 .workpage .page-title { margin:0 0 clamp(5px,1.2vh,16px); flex:none; }
 .workpage .page-title h1 { font-size:clamp(26px,4.5vh,58px); margin-top:3px; }
 .yard-grid,.battle-grid { flex:1; min-height:0; grid-template-rows:minmax(0,1fr); align-items:stretch; gap:clamp(8px,1vw,18px); }
+.battle-grid { grid-template-columns:minmax(0,1.85fr) minmax(0,.85fr); }
 .battle .visual-card,.yard-grid .visual-card { align-self:stretch; display:grid; min-height:0; grid-template-rows:auto minmax(0,1.8fr) minmax(0,1fr); }
 .battle-view,.yard-view { height:100%; min-height:0; }
 .workpage .panel { min-height:0; display:flex; flex-direction:column; gap:8px; padding:clamp(8px,1vw,18px); }
@@ -71,6 +72,7 @@ html,body { height:100%; overflow:clip; }
 .scroll-panel .sector-dial { width:min(215px,42dvh); height:min(215px,42dvh); }
 dialog[open] { display:flex; flex-direction:column; height:min(650px,88dvh); max-height:calc(100dvh - 12px); overflow:clip; }
 .sheet-head { flex:none; }
+.sheet-footer { flex:none; padding-top:12px; border-top:1px solid var(--line); }
 .dialog-links { display:grid; }
 @media (max-height:680px) {
   .mission-rail { padding:12px; }
@@ -178,12 +180,17 @@ dialog[open] { display:flex; flex-direction:column; height:min(650px,88dvh); max
 .yard-grid .editor .field :is(input,select):focus-visible { outline-offset:-2px; }
 .blueprint-setup { display:grid; gap:8px; flex:none; }
 .blueprint-fields {
-  display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1.1fr) minmax(0,1.25fr) minmax(max-content,.8fr);
+  display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1.1fr) minmax(0,1.25fr) minmax(max-content,.8fr) auto;
   gap:clamp(4px,1.4cqi,12px); align-items:end;
 }
 .blueprint-fields .field { line-height:1.25; }
 .field-short-label { display:none; }
-.blueprint-setup .model-studio-button { justify-self:center; }
+.model-studio-button { position:relative; display:grid; place-items:center; width:40px; min-height:40px; padding:0; }
+.model-studio-button:focus-visible::after {
+  content:attr(aria-label); position:absolute; z-index:1; right:calc(100% + 6px);
+  width:max-content; padding:5px 9px; pointer-events:none; border-radius:3px; border:1px solid var(--line);
+  background:var(--coal); color:var(--white); font-size:.8125rem;
+}
 .editor > .tabs { flex:none; }
 .fitting-panel { padding:2px 4px 4px; }
 .fitting-panel:focus-visible { outline:2px solid var(--aqua); outline-offset:-2px; }
@@ -214,7 +221,7 @@ dialog[open] { display:flex; flex-direction:column; height:min(650px,88dvh); max
   .mount-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
 @container (max-width:490px) {
-  .blueprint-fields { grid-template-columns:minmax(0,1fr) minmax(0,1.05fr) minmax(0,1.3fr) 3rem; }
+  .blueprint-fields { grid-template-columns:minmax(0,1fr) minmax(0,1.1fr) minmax(0,1.3fr) 2.25rem auto; }
   .blueprint-fields .field :is(input,select) { padding-inline:3px; }
   .blueprint-fields .field-long-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
   .blueprint-fields .field-short-label { display:inline; }
@@ -224,6 +231,7 @@ dialog[open] { display:flex; flex-direction:column; height:min(650px,88dvh); max
   .fitting-unit { column-gap:6px; }
 }
 @container (max-width:345px) {
+  .blueprint-fields { gap:3px; }
   .fitting-unit { grid-template-columns:minmax(0,1fr) auto; }
   .fitting-unit .inspect-system { min-height:0; grid-area:1 / 1; }
   .fitting-unit .unit-cost { grid-area:2 / 1; }
@@ -365,6 +373,7 @@ dialog:has(.ship-references) { width:min(780px,calc(100% - 26px)); }
 }
 .events time { flex:none; }
 @media (min-width:721px) and (max-width:940px) and (min-height:521px) {
+  .battle-grid { grid-template-columns:minmax(0,1.35fr) minmax(0,.85fr); }
   .mast { gap:16px; padding-inline:16px; }
   .mast .brand { font-size:clamp(1.25rem,3vw,1.625rem); }
 }
