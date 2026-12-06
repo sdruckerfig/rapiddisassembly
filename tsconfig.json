@@ -1,0 +1,4 @@
+{
+ "compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"bundler","allowImportingTsExtensions":true,"noEmit":true,"strict":true,"skipLibCheck":true,"jsx":"react-jsx","jsxImportSource":"preact","lib":["ES2023","DOM","DOM.Iterable"],"types":["node","vite/client"]},
+ "include":["game","net","ui","tests","vite.config.ts"]
+}
