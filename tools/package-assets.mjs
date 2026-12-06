@@ -16,4 +16,7 @@ await cp('node_modules/@babylonjs/core/assets/meshopt','dist/codecs',{recursive:
 await cp('node_modules/@babylonjs/core/assets/glslang','dist/codecs/glslang',{recursive:true});
 await cp('node_modules/@babylonjs/core/assets/twgsl','dist/codecs/twgsl',{recursive:true});
 await cp('node_modules/babylonjs-ktx2decoder/babylon.ktx2Decoder.js','dist/codecs/babylon.ktx2Decoder.js');
+await cp('node_modules/@fontsource-variable/orbitron/LICENSE','dist/licenses/orbitron.txt');
+await cp('node_modules/@fontsource-variable/ibm-plex-sans/LICENSE','dist/licenses/ibm-plex-sans.txt');
+await cp('node_modules/@fontsource/ibm-plex-mono/LICENSE','dist/licenses/ibm-plex-mono.txt');
 await compress('dist');

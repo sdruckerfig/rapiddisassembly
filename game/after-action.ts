@@ -1,0 +1,52 @@
+import {distance} from './state.ts';
+import type {Side} from './catalog.ts';
+import type {Replay,Ship} from './state.ts';
+import type {CrewReport} from './damage-report.ts';
+
+interface Finding extends CrewReport {turn:number;priority:number}
+
+// Each officer cites one recorded turn. Favor costly, actionable incidents over routine observations.
+export function officerReview(turns:Replay[],side:Side,roster:Ship[]):CrewReport[] {
+  const findings=new Map<CrewReport['station'],Finding>();
+  for(const replay of turns){
+    const start=replay.frames[0],end=replay.frames.at(-1);
+    if(!start||!end)continue;
+    function report(station:Finding['station'],priority:number,text:string){
+      if(priority>(findings.get(station)?.priority??-1))findings.set(station,{station,priority,turn:replay.turn,text});
+    }
+    for(const before of start.ships.filter(h=>h.side===side&&h.status==='active')){
+      const after=end.ships.find(h=>h.id===before.id);
+      if(!after)continue;
+      const name=roster.find(h=>h.id===before.id)?.fit.name??before.id;
+      const incoming=replay.events.filter(e=>e.to===before.id&&e.kind==='hit');
+      const shots=replay.events.filter(e=>e.from===before.id);
+      const loss=Math.max(0,Math.round(before.hp-after.hp));
+      const sectorHits=new Map<number,number>();
+      for(const hit of incoming)if(hit.arc!==undefined)sectorHits.set(hit.arc,(sectorHits.get(hit.arc)??0)+1);
+      const exposed=[...sectorHits].sort((a,b)=>b[1]-a[1])[0];
+      if(exposed)report('power',20+loss,name+' took '+exposed[1]+(exposed[1]===1?' hit':' hits')+' on sector '+(exposed[0]+1)+'. Reinforce that facing before the next exchange, or rotate a charged shield toward the attacker.');
+      else report('power',loss?10:1,name+(loss?' lost '+loss+' hull points. Protect a charged facing before closing again.':' held its hull integrity. Keep a shield reserve when shifting power to weapons.'));
+      const outOfArc=shots.filter(e=>e.kind==='miss'&&e.text.includes('outside mount sector')).length;
+      const outOfRange=shots.filter(e=>e.kind==='miss'&&e.text.includes('maximum range')).length;
+      if(outOfArc)report('navigator',60+outOfArc,name+' had '+outOfArc+(outOfArc===1?' shot':' shots')+' outside its mount sector. Preview the bow at the firing second and turn the bank toward the contact.');
+      else if(outOfRange)report('navigator',50+outOfRange,name+' fired beyond range. Check closest approach and set a burn that brings the contact inside the weapon envelope.');
+      else {
+        const other=start.ships.filter(h=>h.side!==side&&h.status==='active').sort((a,b)=>distance(a,before)-distance(b,before))[0];
+        const last=other&&end.ships.find(h=>h.id===other.id);
+        if(last)report('navigator',2,name+' ended '+(distance(after,last)/1000).toFixed(1)+' km from '+(roster.find(h=>h.id===last.id)?.fit.name??last.id)+'. Use the contact forecast to time the next firing pass.');
+      }
+      const charging=shots.filter(e=>e.kind==='miss'&&e.text.includes('charging')).length;
+      const intercepted=replay.events.find(e=>e.kind==='intercept'&&e.to===before.id);
+      if(charging)report('weapons',50+charging,name+' had '+charging+(charging===1?' bank still charging':' banks still charging')+' at the firing order. Prioritize one bank and check its charge before committing.');
+      else if(intercepted)report('weapons',40,name+' had a launch intercepted. Try a direct-fire bank while the enemy defensive belt is active.');
+      else {
+        const hit=shots.find(e=>e.kind==='hit');
+        report('weapons',hit?5:1,hit?name+' landed a hit at '+hit.t+' s. Check the same range and firing arc before repeating that order.':name+' recorded no weapon hits. Preview a charged bank’s arc and choose a firing time inside range.');
+      }
+    }
+  }
+  return (['power','navigator','weapons'] as const).map(station=>{
+    const f=findings.get(station);
+    return {station,text:f?'Turn '+f.turn+' · '+f.text:'No usable station telemetry was recorded.'};
+  });
+}

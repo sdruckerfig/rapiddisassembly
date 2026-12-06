@@ -71,9 +71,9 @@ test('crew playback waits for each officer, supports gesture retry, and cancels 
   });
   const tick=()=>new Promise<void>(resolve=>setImmediate(resolve));
   const retry:{current:(()=>void)|null}={current:null};
-  const speaking:number[]=[];
+  const speaking:number[]=[];let completed=0;
   const stop=playCrewReports([{station:'power',text:'Engineering.'},{station:'navigator',text:'Navigation.'},{station:'weapons',text:'Weapons.'}],{
-    speaking:i=>speaking.push(i),retry:play=>{retry.current=play;},unavailable:()=>assert.fail('unexpected audio failure')
+    finished:()=>{completed++;},speaking:i=>speaking.push(i),retry:play=>{retry.current=play;},unavailable:()=>assert.fail('unexpected audio failure')
   });
   await tick();
   assert.deepEqual(sent,['power']);
@@ -84,12 +84,14 @@ test('crew playback waits for each officer, supports gesture retry, and cancels 
   assert.deepEqual(sent,['power','navigator']);
   clips[1].onended!();await tick();
   assert.deepEqual(sent,['power','navigator','weapons']);
+  assert.equal(completed,0);
   clips[2].onended!();
+  assert.equal(completed,1);
   assert.deepEqual(speaking,[0,1,2,-1]);
   stop();
 
   const cancel=playCrewReports([{station:'power',text:'First.'},{station:'weapons',text:'Second.'}],{
-    speaking:()=>{},retry:()=>{},unavailable:()=>assert.fail()
+    finished:()=>assert.fail('Cancelled advice advanced the replay'),speaking:()=>{},retry:()=>{},unavailable:()=>assert.fail()
   });
   await tick();cancel();
   assert.equal(clips.at(-1)!.onended,null);

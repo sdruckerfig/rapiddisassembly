@@ -8,7 +8,7 @@ import {bankReport,hardpointPosition,hullProfile,schematicReadings} from './sche
 import type {Reading} from './schematic-data.ts';
 
 const number=new Intl.NumberFormat('en-US',{maximumFractionDigits:0});
-interface Props {ship:Ship;relativeSpeed?:number;targetName?:string;pose?:Pose;orders?:Order;events:Event[];inReplay:boolean;visible:boolean;onMount:(i:number)=>void;selected:number}
+interface Props {navigation?:ComponentChildren;ship:Ship;markedSector?:number;relativeSpeed?:number;targetName?:string;pose?:Pose;orders?:Order;events:Event[];inReplay:boolean;visible:boolean;onMount:(i:number)=>void;selected:number}
 type Tip={key:string;anchor:DOMRect};
 function Tooltip({id,report,anchor}:{id:string;report:Reading;anchor:DOMRect}){
   const ref=useRef<HTMLDivElement>(null);
@@ -53,7 +53,7 @@ function Hull({ship,side,region}:{ship:Ship;side:boolean;region:(key:string,shap
   </g>;
 }
 
-export function TacticalSystems({ship,relativeSpeed,targetName,pose,orders,events,inReplay,visible,onMount,selected}:Props){
+export function TacticalSystems({ship,navigation,markedSector,relativeSpeed,targetName,pose,orders,events,inReplay,visible,onMount,selected}:Props){
   const id=useId(),[tip,setTip]=useState<Tip|null>(null);
   const opened=!!tip;
   useEffect(()=>{
@@ -99,7 +99,7 @@ export function TacticalSystems({ship,relativeSpeed,targetName,pose,orders,event
       <path class="datum" d="M8 83h304M160 8v150"/>
       {!side&&Array.from({length:8},(_,i)=>{
         const start=i*Math.PI/4+.025,end=(i+1)*Math.PI/4-.025,mid=(start+end)/2;
-        return region('sector'+i,<g transform="translate(160 83)" class="sector-sensor">
+        return region('sector'+i,<g transform="translate(160 83)" class={'sector-sensor'+(markedSector===i?' marked-sector':'')}>
           <path d={'M'+point(start,142,64)+' A142 64 0 0 1 '+point(end,142,64)} fill="none" stroke-width="8"/>
           <text x={Math.cos(mid)*151} y={Math.sin(mid)*74+3}>{i+1}</text></g>);
       })}
@@ -120,16 +120,19 @@ export function TacticalSystems({ship,relativeSpeed,targetName,pose,orders,event
   return <section class="ship-schematic" aria-label="Ship damage and hardpoints" onKeyDown={e=>{if(e.key==='Escape')setTip(null);}}>
     <header>
       <div class="schematic-identity"><h3>{ship.fit.name} <small>{ship.id}</small></h3>
-        <small>{ship.side?'Sable':'Kestrel'} fleet · {hulls[ship.fit.size]} · Tech {ship.fit.tech}</small></div>
+        <small>{(pose?.side??ship.side)?'Sable':'Kestrel'} fleet · {{active:'Active',wreck:'Lost',away:'Withdrawn'}[pose?.status??ship.status]}{(pose?.side??ship.side)!==ship.original?' · Captured':''} · {hulls[ship.fit.size]} · Tech {ship.fit.tech}</small></div>
       <dl class="schematic-readings">
         <div><dt>Hull integrity</dt><dd class={'hull-status '+reports.hull.level}>{inReplay&&!pose?'—':Math.ceil(100*(pose?.hp??ship.hp)/ship.maxHp)+'%'}</dd></div>
         <div><dt>Propellant</dt><dd>{visible?number.format(fuel)+' kg':'—'}</dd></div>
         <div><dt>Relative to {targetName??'contact'}</dt><dd>{relativeSpeed===undefined?'—':number.format(relativeSpeed)+' m/s'}</dd></div>
         <div><dt>Available delta-v</dt><dd>{visible?number.format(deltaV)+' m/s':'—'}</dd></div>
       </dl>
-      <div class="schematic-key"><span class="damaged">Damaged</span><span class="critical">Critical</span></div>
+      <div class="schematic-tools">
+        <div class="schematic-key"><span class="damaged">Damaged</span><span class="critical">Critical</span></div>
+        {navigation}
+      </div>
     </header>
     <div class="schematic-views">{[false,true].map(side=><figure key={String(side)}><figcaption>{side?'Side elevation':'Overhead'} <span>{side?'Systems':'Bow →'}</span></figcaption>{drawing(side)}</figure>)}</div>
-    <footer>{bank?<><strong>{bank.name}</strong> · {bank.summary}</>:'No mounted weapons'}</footer>
+    <footer>{bank?<><strong>{bank.name}</strong> · {bank.summary}</> :visible?'No mounted weapons':'Weapon telemetry unavailable'}</footer>
     {tip&&reports[tip.key]&&<Tooltip id={id} report={reports[tip.key]} anchor={tip.anchor}/>}</section>;
 }

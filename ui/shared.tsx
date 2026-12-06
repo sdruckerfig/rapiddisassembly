@@ -5,7 +5,13 @@ import {readSetting} from './session.ts';
 import type {ViewData} from './space-types.ts';
 export function Badge(){return <img class="insignia" width="40" height="40" src="/insignia.svg" alt=""/>;}
 export function Arrow(){return <span aria-hidden="true">↗</span>;}
-export function Field({name,children}:{name:string;children:ComponentChildren}){return <label class="field"><span>{name}</span>{children}</label>;}
+export function Field({name,shortName,children}:{name:string;shortName?:string;children:ComponentChildren}){
+  return <label class="field">
+    <span class={shortName?'field-long-label':undefined}>{name}</span>
+    {shortName&&<span class="field-short-label" aria-hidden="true">{shortName}</span>}
+    {children}
+  </label>;
+}
 export function Meter({value,max,label}:{value:number;max:number;label:string}){return <span class="meter" role="meter" aria-label={label} aria-valuenow={value} aria-valuemin={0} aria-valuemax={max}><i style={{width:Math.min(100,100*value/Math.max(1,max))+'%'}}/></span>;}
 export function Sheet({title,close,children,open=true}:{title:string;close:()=>void;children:ComponentChildren;open?:boolean}){
   const ref=useRef<HTMLDialogElement>(null);

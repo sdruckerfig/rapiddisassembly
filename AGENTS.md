@@ -23,8 +23,8 @@ Use strict TypeScript, two-space indentation, single quotes, and explicit extens
 
 Run `npm test` for the full Node test suite, or `node --test tests/flight.test.ts` for one module. Name tests `tests/<topic>.test.ts` and use `node:assert/strict`. For simulation changes, check that identical seeds and orders reproduce the same replay. For persistence changes, exercise a save/load or export/import round trip.
 
-Use **Claude in Chrome** for all browser interaction, screenshots, and visual verification. Never install or run Playwright locally, including through helper scripts. If the extension is unavailable, report the outstanding browser check.
+Use the **OpenAI Browser plugin** for Codex browser work and **Claude in Chrome** (claude-in-browser) for Claude browser work. Never install or run Playwright locally, including through helper scripts. If the extension is unavailable, report the outstanding browser check.
 
 ## Commits and pull requests
 
-This checkout has no Git history to establish a commit convention. Use a short, imperative subject such as `Preserve hull colors on import`. In a PR, describe the player-visible change, link any relevant issue, and list the checks run. Include a Claude in Chrome screenshot for visual changes when available.
+This checkout has no Git history to establish a commit convention. Use a short, imperative subject such as `Preserve hull colors on import`. In a PR, describe the player-visible change, link any relevant issue, and list the checks run. Include a screenshot from the designated browser plugin for visual changes when available.

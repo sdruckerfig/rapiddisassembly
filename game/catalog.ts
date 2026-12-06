@@ -3,21 +3,33 @@ import type {PhotoHull} from './photo-hull.ts';
 export const hulls = ['Corvette','Frigate','Destroyer','Cruiser','Dreadnought','Carrier'] as const;
 export const survivalValue=[[4,5,6,7,8,9],[12,14,17,21,25,29],[25,31,38,49,60,71],[58,72,86,105,125,150],[105,130,155,180,210,250],[180,210,245,285,330,380]];
 export const weapons = {
-  phaser:{label:'Phaser',range:10500,power:7,charge:1,damage:17,volume:0.6875},
-  photon:{label:'Photon bank',range:15000,power:10,charge:1,damage:22,volume:3},
-  disruptor:{label:'Disruptor',range:11500,power:9,charge:2,damage:45,volume:3.5},
-  plasma:{label:'Plasma launcher',range:14000,power:9,charge:3,damage:68,volume:5},
-  railgun:{label:'Railgun',range:16000,power:8,charge:1,damage:25,volume:3.5},
-  missile:{label:'Missile launcher',range:18000,power:6,charge:1,damage:32,volume:3},
-  buster:{label:'Buster launcher',range:12000,power:12,charge:3,damage:90,volume:8}
+  phaser:{label:'Phaser',description:'Fires a quick-charging beam.',range:10500,power:7,charge:1,damage:17,volume:0.6875},
+  photon:{label:'Photon bank',description:'Hits instantly at long range.',range:15000,power:10,charge:1,damage:22,volume:3},
+  disruptor:{label:'Disruptor',description:'Charges for a heavy direct hit.',range:11500,power:9,charge:2,damage:45,volume:3.5},
+  plasma:{label:'Plasma launcher',description:'Homes in from any facing.',range:14000,power:9,charge:3,damage:68,volume:5},
+  railgun:{label:'Railgun',description:'Fires a long-range slug.',range:16000,power:8,charge:1,damage:25,volume:3.5},
+  missile:{label:'Missile launcher',description:'Fires a fast homing missile.',range:18000,power:6,charge:1,damage:32,volume:3},
+  buster:{label:'Buster launcher',description:'Locks on for a heavy strike.',range:12000,power:12,charge:3,damage:90,volume:8}
 } as const;
 export type Weapon = keyof typeof weapons;
 export type Side=0|1;
 export const modules = {
-  crew:{label:'Crew quarters',cost:1}, reactor:{label:'Power engines',cost:2}, drive:{label:'Maneuver drives',cost:2},tank:{label:'Propellant tanks',cost:2},
-  armor:{label:'Armor plating',cost:1},warp:{label:'Warp drives',cost:3},rack:{label:'Seeker racks',cost:3},bay:{label:'Drone fighter bays',cost:30},
-  belt:{label:'Defensive belts',cost:3}, sensor:{label:'Sensor arrays',cost:1},jam:{label:'Jammers',cost:2},tractor:{label:'Tractors',cost:2},
-  transporter:{label:'Transporters',cost:2},marine:{label:'Marine berths',cost:1},cargo:{label:'Cargo holds',cost:3},troop:{label:'Battalions',cost:4}
+  crew:{label:'Crew quarters',cost:1,description:'Extra crew improve gunnery aim.'},
+  reactor:{label:'Power engines',cost:2,description:'Power drives, guns and shields.'},
+  drive:{label:'Maneuver drives',cost:2,description:'Add thrust for maneuvering.'},
+  tank:{label:'Propellant tanks',cost:2,description:'Store fuel for longer burns.'},
+  armor:{label:'Armor plating',cost:1,description:'Reduces damage to the hull.'},
+  warp:{label:'Warp drives',cost:3,description:'Enable withdrawal from battle.'},
+  rack:{label:'Seeker racks',cost:3,description:'Carry light or heavy seekers.'},
+  bay:{label:'Drone fighter bays',cost:30,description:'Hold three drone groups per bay.'},
+  belt:{label:'Defensive belts',cost:3,description:'Can intercept missiles and drones.'},
+  sensor:{label:'Sensor arrays',cost:1,description:'Improve direct-fire tracking.'},
+  jam:{label:'Jammers',cost:2,description:'Disrupt aim with defense power.'},
+  tractor:{label:'Tractors',cost:2,description:'Tow an ally during withdrawal.'},
+  transporter:{label:'Transporters',cost:2,description:'Beam marines onto enemy ships.'},
+  marine:{label:'Marine berths',cost:1,description:'Carry marines for boarding.'},
+  cargo:{label:'Cargo holds',cost:3,description:'Intact cargo earns mission points.'},
+  troop:{label:'Battalions',cost:4,description:'Secure territory in Invasion.'}
 } as const;
 export type Module=keyof typeof modules;
 export type Mount={type:Weapon,mask:number};

@@ -38,6 +38,8 @@ export function initialFrame(d:ViewData):Frame{
   return d.frame??{t:0,ships:d.state?.ships.map(h=>({id:h.id,x:h.x,y:h.y,a:h.a,hp:h.hp,fuel:h.fuel,vx:h.vx,vy:h.vy,side:h.side,status:h.status,burn:false}))??[],contacts:d.state?.contacts??[]};
 }
 export class FlightView{
+  private readonly labelFamily:string;
+  private readonly readoutFont:string;
   canvas:HTMLCanvasElement; hud:HTMLCanvasElement;ctx:CanvasRenderingContext2D;
   engine?:AbstractEngine;scene?:Scene;cam?:ArcRotateCamera;nodes=new Map<string,TransformNode>();sources=new Map<string,{url:string;hull?:Blueprint['photoHull'];materials:Set<Material>}>();dead=false;
   decor?:ReturnType<typeof environment>;
@@ -45,6 +47,9 @@ export class FlightView{
   lastFit='';ref?:ViewData; cachedPlan:{t:number;x:number;y:number;a:number}[]=[];coast:typeof this.cachedPlan=[];contactTrack:typeof this.cachedPlan=[];key='';
   width=0;height=0;dpr=1;feedback:(message:string)=>void;lastMode='';observer:ResizeObserver;
   constructor(canvas:HTMLCanvasElement,hud:HTMLCanvasElement,privateData:()=>ViewData,feedback:(message:string)=>void,existing?:AbstractEngine){
+    const hudStyle=getComputedStyle(hud);
+    this.labelFamily=hudStyle.fontFamily;
+    this.readoutFont='500 13px '+hudStyle.getPropertyValue('--font-mono').trim();
     this.canvas=canvas;this.hud=hud;this.ctx=hud.getContext('2d')!;this.feedback=feedback;this.ref=privateData();
     try{
       const engine=existing??new Engine(canvas,true,{stencil:true,preserveDrawingBuffer:false,powerPreference:'high-performance'},false);
@@ -210,6 +215,9 @@ export class FlightView{
       scene.render();
     }
     c.setTransform(this.dpr,0,0,this.dpr,0,0);c.clearRect(0,0,w,h);
+    const labelFont='500 13px '+this.labelFamily;
+    c.font=labelFont;
+    const labelX=(text:string,x:number)=>Math.max(4,Math.min(w-c.measureText(text).width-4,x));
     if(!scene||plot){for(const [x,y,lum,r] of stars){c.fillStyle='rgba(201,221,235,'+lum*.65+')';c.fillRect(x*w,y*h,r,r);}}
     if(yard){
       const part=d.inspection?this.nodes.get(currentHull)?.getChildMeshes().find(m=>m.isEnabled()&&m.name.startsWith(d.inspection!)):undefined;
@@ -217,10 +225,10 @@ export class FlightView{
       if(part&&vertices&&scene&&cam&&this.engine){
         const anchor=Vector3.TransformCoordinates(Vector3.FromArray(vertices),part.getWorldMatrix());
         const px=Vector3.Project(anchor,Matrix.IdentityReadOnly,scene.getTransformMatrix(),cam.viewport.toGlobal(w,h));
-        if(px.z>0&&px.z<1){const start={x:px.x,y:px.y},end={x:Math.max(10,Math.min(w-135,px.x+35)),y:Math.max(22,px.y-36)};
-          this.circle(start,5,GOLD);this.path([start,end],GOLD);c.font='11px monospace';c.fillStyle=GOLD;c.fillText(d.inspectionLabel??'',end.x,end.y-4);}
+        if(px.z>0&&px.z<1){const label=d.inspectionLabel??'';const start={x:px.x,y:px.y},end={x:labelX(label,px.x+35),y:Math.max(22,px.y-36)};
+          this.circle(start,5,GOLD);this.path([start,end],GOLD);c.fillStyle=GOLD;c.fillText(label,end.x,end.y-4);}
       }
-      if(!this.nodes.get(currentHull)&&!scene){c.fillStyle=WHITE;c.font='16px sans-serif';c.fillText(d.fit!.name+' · schematic',20,h/2);}
+      if(!this.nodes.get(currentHull)&&!scene){c.fillStyle=WHITE;c.font='500 16px '+this.labelFamily;c.fillText(d.fit!.name+' · schematic',20,h/2);}
       return;
     }
     if(plot){
@@ -234,7 +242,7 @@ export class FlightView{
           if(mark.x>=0&&mark.x<=w&&mark.y>=0&&mark.y<=h){
             this.path([this.xy(ship),mark],'#a9dacf70',[3,6],1);
             this.circle(mark,6,BLUE);
-            c.fillStyle=BLUE;c.font='10px monospace';c.fillText('WAYPOINT',Math.max(3,Math.min(w-52,mark.x+9)),Math.max(12,mark.y-6));
+            c.fillStyle=BLUE;c.fillText('WAYPOINT',labelX('WAYPOINT',mark.x+9),Math.max(12,mark.y-6));
           }
         }
         const k=this.coast.at(-1)!;const cp=ref(k),ctr=this.xy(ship);let ux=cp.x-ctr.x,uy=cp.y-ctr.y;const len=Math.hypot(ux,uy);if(len>1){
@@ -243,9 +251,16 @@ export class FlightView{
         }
         this.path(this.contactTrack.map(ref),GOLD,[2,5],1);this.path(this.coast.map(ref),'#c7c9c4aa',[2,5],1.5);this.path(this.cachedPlan.map(ref),BLUE,[6,4],2);
         for(const ghost of this.cachedPlan.filter(g=>g.t>0&&g.t%4===0)){const q=ref(ghost);c.save();c.translate(q.x,q.y);c.rotate(-ghost.a);this.path([{x:5,y:0},{x:-3,y:-3},{x:-2,y:0},{x:-3,y:3},{x:5,y:0}],'#95dddaaa');c.restore();}
-        const tip=this.cachedPlan.at(-1)!;const tipXY=ref(tip);this.circle(tipXY,4,BLUE);c.font='10px monospace';c.fillStyle=BLUE;c.fillText('+16 s',Math.max(4,Math.min(w-36,tipXY.x+8)),Math.max(12,Math.min(h-4,tipXY.y-5)));
+        const tip=this.cachedPlan.at(-1)!;const tipXY=ref(tip);this.circle(tipXY,4,BLUE);
+        c.font=this.readoutFont;c.fillStyle=BLUE;c.fillText('+16 s',labelX('+16 s',tipXY.x+8),Math.max(13,Math.min(h-4,tipXY.y-5)));
+        c.font=labelFont;
         const focus=this.cachedPlan[Math.round((d.plotTime??0)*4)]??this.cachedPlan[0];
         const center=ref(focus),mask=ship.fit.mounts[d.plotMount??(d.order.mount<0?0:d.order.mount)]?.mask??0,r=Math.min(w,h)*.24;
+        if(d.shieldPreview!==undefined){
+          const start=-focus.a+d.shieldPreview*Math.PI/4;
+          c.beginPath();c.arc(center.x,center.y,Math.min(r,44),start,start+Math.PI/4);
+          c.strokeStyle=BLUE;c.lineWidth=4;c.stroke();c.lineWidth=1;
+        }
         for(let i=0;i<8;i++)if(mask&(1<<i)){const a=-focus.a+i*Math.PI/4;c.beginPath();c.moveTo(center.x,center.y);c.arc(center.x,center.y,r,a,a+Math.PI/4,false);c.closePath();c.fillStyle='#d8954716';c.fill();c.strokeStyle='#e7aa6140';c.stroke();}
       }
     }
@@ -258,7 +273,7 @@ export class FlightView{
           const bow=this.coords({x:p.x+Math.cos(p.a),y:p.y+Math.sin(p.a)},d);
           c.save();c.translate(xy.x,xy.y);c.rotate(Math.atan2(bow.y-xy.y,bow.x-xy.x));c.fillStyle=color;c.beginPath();c.moveTo(13,0);c.lineTo(-10,-6);c.lineTo(-6,0);c.lineTo(-10,6);c.closePath();c.fill();c.restore();}
         const selected=p.id===d.ship?.id,r=selected?21:15;if(plot)this.circle(xy,r,selected?'#72d9d480':'#a2b4b62a');
-        c.font='10px "IBM Plex Mono",monospace';c.fillStyle=color;const label=(p.side===d.side?'● ':'◇ ')+ship.fit.name.toUpperCase();
+        c.fillStyle=color;const label=(p.side===d.side?'● ':'◇ ')+ship.fit.name.toUpperCase();
         const width=c.measureText(label).width,lx=Math.max(5,Math.min(w-width-4,xy.x+8));
         let ly=Math.max(12,Math.min(h-4,xy.y+r+(ship.station?27:14)));
         for(let i=0;i<labels.length;i++){
@@ -284,14 +299,15 @@ export class FlightView{
     if(d.mode==='bridge'&&inspectedHardpoint&&cam&&scene){
       const screen=Vector3.Project(inspectedHardpoint.getAbsolutePosition(),Matrix.IdentityReadOnly,scene.getTransformMatrix(),cam.viewport.toGlobal(w,h));
       if(screen.z>0&&screen.z<1&&screen.x>5&&screen.x<w-5&&screen.y>8&&screen.y<h-8){
-        const end={x:Math.max(6,Math.min(w-69,screen.x+30)),y:Math.max(40,screen.y-31)};
-        this.circle(screen,4,GOLD);this.path([screen,end],GOLD);c.font='10px monospace';c.fillStyle=GOLD;c.fillText('MOUNT '+String.fromCharCode(65+(d.plotMount??0)),end.x,end.y-3);
+        const label='MOUNT '+String.fromCharCode(65+(d.plotMount??0));
+        const end={x:labelX(label,screen.x+30),y:Math.max(40,screen.y-31)};
+        this.circle(screen,4,GOLD);this.path([screen,end],GOLD);c.fillStyle=GOLD;c.fillText(label,end.x,end.y-3);
       }
     }
     if(!plot&&!yard&&d.ship){
       const selected=fr.ships.find(p=>p.id===(shot?.subject??d.ship!.id));
       const contact=fr.ships.find(p=>p.id===(shot?.other??d.order?.target));
-      if(selected&&contact){c.font='11px monospace';c.fillStyle=WHITE;c.fillText(selected.id+'  /  '+contact.id+'    '+(Math.hypot(selected.x-contact.x,selected.y-contact.y)/1000).toFixed(2)+' km',16,24);}
+      if(selected&&contact){c.font=this.readoutFont;c.fillStyle=WHITE;c.fillText(selected.id+'  /  '+contact.id+'    '+(Math.hypot(selected.x-contact.x,selected.y-contact.y)/1000).toFixed(2)+' km',16,24);}
       if(d.replay&&!d.reduced){
         for(const e of d.replay.events){
           const age=now-e.t;if(age<0||age>1.25||!['hit','destroy','launch'].includes(e.kind))continue;

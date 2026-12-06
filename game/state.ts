@@ -14,7 +14,7 @@ export interface Ship extends Motion {heavy?:number;batteryLimit?:number[];id:st
 export const contactKinds=['seekers','fighters','plasma','missile','buster'] as const;
 export interface Contact {id:string;side:Side;source:string;target:string;x:number;y:number;vx:number;vy:number;life:number;kind:typeof contactKinds[number];lockRemaining?:number;heavy?:boolean;damage:number}
 export interface State {version:1;id:Mission;seed:number;rng:number;turn:number;ships:Ship[];contacts:Contact[];serial:number;field?:Field;result:null|{winner:Side|null;reason:string;score:[number,number]}}
-export interface Config {exercise?:'coast';id:Mission;seed:number;count:number;wing?:number;fleets:[Blueprint[],Blueprint[]];skill:Skill}
+export interface Config {exercise?:'coast'|'shield';id:Mission;seed:number;count:number;wing?:number;fleets:[Blueprint[],Blueprint[]];skill:Skill}
 export interface Pose {systems?:{charges:number[];shields:number[];limits:number[];drive:number;reactor:number;warp:number};id:string;x:number;y:number;a:number;hp:number;fuel:number;vx:number;vy:number;side:Side;status:Ship['status'];burn:boolean}
 export interface Frame {t:number;ships:Pose[];contacts:Pick<Contact,'x'|'y'|'kind'|'id'>[]}
 export interface Event {t:number;kind:'hit'|'miss'|'launch'|'intercept'|'capture'|'withdraw'|'system'|'destroy'|'board';from:string;to:string;text:string;arc?:number;mount?:number;weapon?:Weapon;impactFrom?:{x:number;y:number}}
@@ -50,6 +50,13 @@ export function createGame(c:Config):State{
       if(c.id==='raid'){
         s.field={mu:3.98600435507e14};ship.x+=7e6;ship.vy+=Math.sqrt(s.field.mu/7e6);
         if(side===1&&i===0){ship.fit.name='Meridian Station';ship.station=true;ship.vx=0;ship.hp*=1.5;ship.maxHp=ship.hp;}
+      }
+      if(c.exercise==='shield'&&c.id==='duel'&&side===0){
+        ship.batteryLimit=[...ship.shield];
+        for(const forward of [0,7]){
+          ship.batteryLimit[forward]=Math.min(3,ship.shield[forward]);
+          ship.shield[forward]=ship.batteryLimit[forward];
+        }
       }
       s.ships.push(ship);
     }

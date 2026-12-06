@@ -6,6 +6,7 @@ interface PlaybackEvents {
   speaking:(index:number)=>void;
   retry:(play:(()=>void)|null)=>void;
   unavailable:()=>void;
+  finished?:()=>void;
 }
 
 export function playCrewReports(reports:CrewReport[],events:PlaybackEvents){
@@ -20,7 +21,7 @@ export function playCrewReports(reports:CrewReport[],events:PlaybackEvents){
   function next(index:number){
     if(!active)return;
     const report=reports[index];
-    if(!report){stop();return;}
+    if(!report){stop();events.finished?.();return;}
     events.speaking(index);
     function unavailable(){stop();events.unavailable();}
     function speakLocally(){

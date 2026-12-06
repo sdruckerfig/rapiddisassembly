@@ -29,7 +29,8 @@ export async function activateMatch(key:string):Promise<LocalMatch>{
     tx.oncomplete=()=>yes(chosen);tx.onabort=()=>no(tx.error??Error('Match unavailable.'));
   });
 }
-export interface LocalMatch {version:1;revision?:number;key:string;mode:'solo'|'local';config:Config;state:State;side:Side;hidden:boolean;first:Orders|null;replay:Replay|null;drafts:Orders|null}
+export interface DuelBenchmark {hull:number;warp:number}
+export interface LocalMatch {version:1;previousDuel?:DuelBenchmark;revision?:number;key:string;mode:'solo'|'local';config:Config;state:State;side:Side;hidden:boolean;first:Orders|null;replay:Replay|null;drafts:Orders|null}
 let dbPromise:Promise<IDBDatabase>|undefined;
 function database(){return dbPromise??=new Promise((yes,no)=>{const q=indexedDB.open('cosmic-fleet',1);
   q.onupgradeneeded=()=>{q.result.createObjectStore('active');q.result.createObjectStore('turns');};
@@ -63,7 +64,7 @@ export async function history(key:string,turn:number):Promise<Replay|undefined>{
 export function readSetting<T>(k:string,def:T):T{try{return JSON.parse(localStorage.getItem('cosmic.'+k)??'null')??def;}catch{return def;}}
 export function setSetting<T>(k:string,v:T){try{localStorage.setItem('cosmic.'+k,JSON.stringify(v));}catch{/* A full browser store still permits a session in memory. */}}
 export class Link{
-  onPast?:(r:Replay)=>void;socket?:WebSocket;seat?:Seat;timer?:ReturnType<typeof setTimeout>;stopped=false;attempts=0;
+  socket?:WebSocket;seat?:Seat;timer?:ReturnType<typeof setTimeout>;stopped=false;attempts=0;
   onView:(view:RoomView)=>void;onStatus:(message:string)=>void;initial:Request;
   constructor(initial:Request,onView:(view:RoomView)=>void,onStatus:(m:string)=>void){this.initial=initial;this.onView=onView;this.onStatus=onStatus;this.connect();}
   connect(){
@@ -74,7 +75,6 @@ export class Link{
     ws.onmessage=e=>{if(this.stopped)return;const msg:Response=JSON.parse(e.data);
       if(msg.type==='seat'){this.seat=msg.seat;try{sessionStorage.setItem('cosmic.seat',JSON.stringify(this.seat));}catch{}}
       if(msg.type==='view'){this.onView(msg.view);this.onStatus('');}
-      if(msg.type==='past')this.onPast?.(msg.replay);
       if(msg.type==='error')this.onStatus(msg.message);
     };
     ws.onclose=e=>{if(this.stopped)return;
@@ -83,6 +83,24 @@ export class Link{
       this.timer=setTimeout(()=>this.connect(),Math.min(10000,750*2**Math.min(4,this.attempts++)));
     };
     ws.onerror=()=>this.onStatus('Could not reach the match server.');
+  }
+  readTurn(turn:number):Promise<Replay>{
+    const ws=this.socket,room=this.seat?.room;
+    if(!ws||ws.readyState!==WebSocket.OPEN||!room)return Promise.reject(Error('Reconnect to load the flight recorder.'));
+    return new Promise((resolve,reject)=>{
+      const cleanup=()=>{clearTimeout(timer);ws.removeEventListener('message',receive);ws.removeEventListener('close',closed);};
+      const fail=(message:string)=>{cleanup();reject(Error(message));};
+      const closed=()=>fail('The flight recorder connection closed.');
+      const receive=(e:MessageEvent)=>{
+        const msg:Response=JSON.parse(e.data);
+        if(this.seat?.room!==room){closed();return;}
+        if(msg.type==='error'){fail(msg.message);return;}
+        if(msg.type==='past'&&msg.replay.turn===turn){cleanup();resolve(msg.replay);}
+      };
+      const timer=setTimeout(()=>fail('The flight recorder timed out.'),10000);
+      ws.addEventListener('message',receive);ws.addEventListener('close',closed);
+      this.send({type:'past',turn});
+    });
   }
   send(msg:Request){if(this.socket?.readyState===WebSocket.OPEN)this.socket.send(JSON.stringify(this.seat?{...msg,scope:this.seat.room}:msg));else this.onStatus('Reconnecting. Submit again after the room is restored.');}
   close(){this.stopped=true;clearTimeout(this.timer);this.socket?.close();}

@@ -52,7 +52,7 @@ function attach(ws:WebSocket,r:Room,side:Side){
 function fleet(value:unknown):value is Blueprint[]{return Array.isArray(value)&&value.length<=4&&value.every(validBlueprint);}
 function config(value:Config){
   if(!value||!scenarios.some(s=>s.id===value.id&&s.id!=='surprise')||!Number.isSafeInteger(value.seed)||!Number.isInteger(value.count)||value.count<1||value.count>4||!Array.isArray(value.fleets)||!fleet(value.fleets[0]))throw Error('Invalid mission or fleet.');
-  return {...value,skill:'captain' as const,fleets:[value.fleets[0],[]] as [Blueprint[],Blueprint[]]};
+  return {...value,exercise:undefined,skill:'captain' as const,fleets:[value.fleets[0],[]] as [Blueprint[],Blueprint[]]};
 }
 function message(ws:WebSocket,m:Request){
   const seat=seats.get(ws);
