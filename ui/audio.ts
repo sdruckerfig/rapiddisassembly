@@ -35,11 +35,32 @@ export function audioSettings(master:boolean,music:number,sfx:number){
   else void context.suspend().catch(()=>{});
 }
 export const duckMusic=(on:boolean)=>{duck=on;levels();};
+export async function playRadioWave(wave:ArrayBuffer,signal:AbortSignal,onAir:()=>void){
+  const ctx=context;
+  if(!ctx||!enabled||ctx.state!=='running')throw Error('Press Play transmission to listen.');
+  const buffer=await ctx.decodeAudioData(wave);
+  signal.throwIfAborted();
+  const source=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),gain=ctx.createGain();
+  source.buffer=buffer;
+  filter.type='highpass';filter.frequency.value=230;gain.gain.value=.9;
+  source.connect(filter);filter.connect(gain);gain.connect(ctx.destination);
+  await new Promise<void>((resolve,reject)=>{
+    function cleanup(){
+      signal.removeEventListener('abort',stop);source.onended=null;
+      source.disconnect();filter.disconnect();gain.disconnect();
+    }
+    function stop(){source.stop();cleanup();reject(signal.reason);}
+    signal.addEventListener('abort',stop,{once:true});
+    source.onended=()=>{cleanup();resolve();};
+    source.start();onAir();
+  });
+}
 export const combatMusic=(on:boolean)=>{combat=on;orchestra?.combat(on);};
 export function cue(kind:string,on=true){
   if(!on||!enabled||!context||!effects||context.state!=='running'||document.hidden)return;
   const t=context.currentTime,g=effects;
-  if(kind==='destroy'){
+  if(kind==='radio'){noise(g,t,.06,1900,.035);note(g,'sine',t+.05,.06,860,.045);note(g,'sine',t+.12,.07,620,.035);}
+  else if(kind==='destroy'){
     noise(g,t,.17,3900,.22);
     note(g,'sawtooth',t+.04,.38,175,.10,.012,44);
     noise(g,t+.16,1.45,1350,.30);

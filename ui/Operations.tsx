@@ -2,10 +2,11 @@ import {useEffect,useState} from 'preact/hooks';
 import {hulls,scenarios,standard} from '../game/catalog.ts';
 import type {Blueprint,Mission} from '../game/catalog.ts';
 import {createGame,defaults} from '../game/state.ts';
-import type {Config,Skill} from '../game/state.ts';
+import type {Config} from '../game/state.ts';
+import type {ComponentChildren} from 'preact';
 import {Arrow,Field,Sheet} from './shared.tsx';
 export type Mode='solo'|'local'|'online';
-export function Operations({cfg,change,launch,library,resume,records,join,initialInvite,onlineResume}:{cfg:Config;change:(c:Config)=>void;launch:(mode:Mode)=>void;library:Blueprint[];records:()=>void;resume:(()=>void)|null;join:(code:string,fleet:Blueprint[])=>void;initialInvite:string;onlineResume:(()=>void)|null}){
+export function Operations({cfg,change,launch,library,resume,records,join,initialInvite,onlineResume,captainControls}:{cfg:Config;change:(c:Config)=>void;launch:(mode:Mode)=>void;library:Blueprint[];records:()=>void;resume:(()=>void)|null;join:(code:string,fleet:Blueprint[])=>void;initialInvite:string;onlineResume:(()=>void)|null;captainControls:ComponentChildren}){
   const [mode,setMode]=useState<Mode>('solo'),[sheet,setSheet]=useState(initialInvite?'join':''),[code,setCode]=useState(initialInvite);
   const [guest,setGuest]=useState<Config|null>(null),[joinMessage,joinNote]=useState('');
   useEffect(()=>{let current=true;setGuest(null);joinNote('');
@@ -53,7 +54,7 @@ export function Operations({cfg,change,launch,library,resume,records,join,initia
     {sheet==='matches'&&<Sheet title="Matches" close={()=>setSheet('')}><div class="roster-links dialog-links">{matchActions}</div></Sheet>}
     {sheet==='config'&&<Sheet title="Mission configuration" close={()=>setSheet('')}><p>{m.objective}</p>
       <Field name="Command mode"><select value={mode} onChange={e=>setMode(e.currentTarget.value as Mode)}>{Object.entries(modes).filter(([k])=>m.id!=='surprise'||k==='solo').map(([k,v])=><option value={k}>{v}</option>)}</select></Field>
-      {mode==='solo'&&<Field name="Opponent"><select value={cfg.skill} onChange={e=>update({skill:e.currentTarget.value as Skill})}><option value="cadet">Cadet</option><option value="captain">Captain</option><option value="admiral">Admiral</option></select></Field>}
+      {mode==='solo'&&captainControls}
       {(m.id==='dogfight'||m.id==='surprise')&&<Field name={m.id==='surprise'?'Ambushing dreadnoughts':'Ships per standard fleet'}><select value={cfg.count} onChange={e=>update({count:+e.currentTarget.value})}>{[1,2,3,4].map(i=><option>{i}</option>)}</select></Field>}
       {m.id==='surprise'&&<Field name="Your ships"><select value={cfg.wing??1} onChange={e=>update({wing:+e.currentTarget.value})}>{[1,2,3,4].map(i=><option>{i}</option>)}</select></Field>}
       <FleetEditor cfg={cfg} change={change} library={library} guest={mode==='local'}/>

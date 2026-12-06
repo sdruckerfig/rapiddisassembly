@@ -2,7 +2,7 @@ import type {IncomingMessage,ServerResponse} from 'node:http';
 
 import type {ReadbackStation} from '../game/bridge.ts';
 
-const officerVoices={power:'TLS15X9bCEDl1vGoUK57',weapons:'Xh5OictnmgRO4dff7pLm',navigator:'R1LhBz1HkGC0EKSMHe1z'};
+const officerVoices={power:'TLS15X9bCEDl1vGoUK57',weapons:'Xh5OictnmgRO4dff7pLm',navigator:'R1LhBz1HkGC0EKSMHe1z',comms:'Xb7hH8MSUJpSbSDYk0k2'};
 const bridgeVoice='JBFqnCBsd6RMkjVDRZzb';
 let pending=0;
 const starts:number[]=[];

@@ -13,6 +13,9 @@ import {frameAt,sector} from '../game/combat.ts';
 import {TURN} from '../game/flight.ts';
 import {breakupDuration,breakupLead,replayEndTime} from './director.ts';
 import {BridgeConsole} from './BridgeConsole.tsx';
+import {RadioTransmission} from './RadioTransmission.tsx';
+import type {ComponentChildren} from 'preact';
+import type {LoggedHail} from '../game/captain.ts';
 import {TacticalSystems} from './TacticalSystems.tsx';
 import {combatMusic,cue} from './audio.ts';
 import {CommandPlot} from './CommandPlot.tsx';
@@ -23,6 +26,7 @@ import {readSetting,sound} from './session.ts';
 const deg=(a:number)=>Math.round(a*180/Math.PI);
 const triggerNames:Record<Trigger,string>={time:'Timed fire',range:'On entering range',last:'Last instant',hold:'Hold fire'};
 export interface BattleProps {state:State;side:Side;orders:Orders;update:(id:string,o:Order)=>void;replaceOrders:(o:Orders)=>void;commit:()=>void;busy:boolean;replay:Replay|null;playing:boolean;enterReplay:()=>void;exitReplay:()=>void;
+  planning?:boolean;sealed?:boolean;lastHail?:LoggedHail;captainControls?:ComponentChildren;
   previousDuel?:DuelBenchmark;resumeDraft?:boolean;guided?:boolean;soloDuel?:boolean;training?:boolean;soundOn:boolean;reduced:boolean;room?:RoomView;send?:(m:Request)=>void;leave:()=>void;rematch:()=>void;surrender:()=>void;refit:(ship:Ship)=>void;loadTurn?:(n:number)=>Promise<Replay|undefined>;past?:(n:number)=>void;error:string;}
 export function Battle(p:BattleProps){
   const {state:s,side,orders,room}=p,allies=active(s,side),opponents=active(s,enemy(side));
@@ -69,7 +73,7 @@ export function Battle(p:BattleProps){
   const reviewVoices=useRef(new Set<string>());
   const ship=selectable.find(h=>h.id===id)??selectable[0]??s.ships.find(h=>h.side===side)??s.ships[0];
   const order=orders[ship.id],target=s.ships.find(h=>h.id===order?.target)??opponents[0];
-  const locked=!!room?.locked[side],waiting=!!room&&!room.occupied,disabled=p.busy||locked||waiting||!!s.result||!!replay;
+  const locked=!!room?.locked[side],waiting=!!room&&!room.occupied,disabled=p.busy||p.sealed||locked||waiting||!!s.result||!!replay;
   const patch=(values:Partial<Order>)=>{setPreview(null);const next={...order,...values};
     if(values.heading!==undefined&&!values.waypoint)delete next.waypoint;
     if(next.battery?.to==='focus'&&next.battery.from===next.focus)delete next.battery;
@@ -175,6 +179,8 @@ export function Battle(p:BattleProps){
   const challengeMet=result?.winner===side&&p.previousDuel&&(p.previousDuel.warp<ship.fit.units.warp
     ? ship.warp===ship.fit.units.warp : hullPercent>p.previousDuel.hull||hullPercent===100);
   const panelTitle=review!==null?'Engagement replay':replay?'Turn replay':result?'After-action report':'Command orders';
+  const heardRadio=useRef(new Set<string>());
+  const radio=replay?.captain?.radio;
   return <main class="workpage battle" data-pane={pane}><div class="page-title"><div><small class="eyebrow">{mission(s.id).sector} / {room?'Online match':'Local command'}</small><h1>{mission(s.id).name}</h1></div><div class="inline">{room&&<button onClick={()=>show('room')}>Room {room.room}{unread>0&&<small class="chat-count">{unread}</small>}</button>}<button onClick={()=>show('brief')}>Briefing</button><button onClick={p.leave}>Operations ↗</button></div></div>
     {p.training&&<aside class="exercise" aria-label="Flight exercise"><strong>Flight school · Coast and turn</strong>
       {p.replay?(()=>{const first=p.replay.frames[0].ships.find(h=>h.id==='K1')!,last=p.replay.frames.at(-1)!.ships.find(h=>h.id==='K1')!;
@@ -199,10 +205,13 @@ export function Battle(p:BattleProps){
         selectBank(i);
         if(!replay&&!result)setInspect(orders[ship.id]?.banks?.[i]?.second??orders[ship.id]?.second??0);
       }}/>{viewShip.id===ship.id&&!replay&&!result&&order&&bankTarget&&<CommandPlot state={s} ship={ship} target={bankTarget} mountIndex={bankIndex} order={order} second={inspect} setSecond={n=>{setFleetView(false);setPane('Fleet view');setInspect(n);}}/>}</div></section>
-    <section class="panel command"><div key={replay?'replay':result?'result':'orders'} class={replay?'replay-panel':'command-scroll'}>{!replay&&!result&&!guidedOrders&&<BridgeConsole key={s.turn+'-'+side} state={s} side={side} ship={ship} orders={orders} disabled={disabled} soundOn={p.soundOn} replay={p.replay} apply={(o,id)=>{setPreview(null);p.replaceOrders(o);select(id);inspectShip('');}} commit={p.commit}/>}
+    <section class="panel command"><div key={replay?'replay':result?'result':'orders'} class={replay?'replay-panel':'command-scroll'}>{!replay&&!result&&!guidedOrders&&<BridgeConsole key={s.turn+'-'+side} state={s} side={side} ship={ship} orders={orders} disabled={disabled} soundOn={p.soundOn} replay={p.replay} lastHail={p.lastHail} apply={(o,id)=>{setPreview(null);p.replaceOrders(o);select(id);inspectShip('');}} commit={p.commit}/>}
       <div class="command-heading"><div><small class="eyebrow">{side?'Commander two':'Commander one'} / Turn {replay?.turn??(result?s.turn-1:s.turn)}</small><h2>{panelTitle}</h2></div>{replay&&<div class="replay-actions"><button onClick={toggleReplay}>{run?'Pause':t>=replayEnd?'Restart':'Play'}</button><button onClick={()=>rate(speed===4?1:speed*2)}>{speed}× speed</button><button aria-pressed={highlights} onClick={()=>{setHighlights(!highlights);if(t>=replayEnd){slide(0);setRun(true);}}}>Highlights</button></div>}</div>
       {replay?<>{review!==null&&recording&&<label class="field">Engagement turn<select value={review} onChange={e=>reviewTurn(+e.currentTarget.value)}>{recording.map((r,i)=><option value={i}>Turn {r.turn} of {recording.length}</option>)}</select></label>}<label class="field replay-timeline"><span>Replay timeline <span class="replay-time">{t.toFixed(1)} s</span></span><input aria-label="Replay timeline" type="range" min={0} max={replayEnd} step=".25" value={t} onInput={e=>{pauseReplay();slide(+e.currentTarget.value);}}/></label>
       <div class="replay-report" role="region" aria-label="Replay report" tabIndex={0}>
+        {radio&&replay&&<RadioTransmission key={replay.turn} radio={radio} sender={s.ships.find(h=>h.id===radio.from)?.fit.name??radio.from} turn={replay.turn}
+          soundOn={speechEnabled} autoReceive={run&&t<5} debriefing={finishedTurn===replay.checksum} heard={heardRadio.current}/>}
+        {replay.captain&&<p class="captain-credit">{replay.captain.source==='chrome'?'Chrome AI captain':'Local reserve planner'} · {replay.captain.skill} · {replay.captain.effort} effort</p>}
         {reportedMoment&&p.soloDuel&&<p class="turn-outcome">{describeMoment(reportedMoment,s.ships)}</p>}
         {atReviewBreak&&review!==null&&<><CrewDebrief key={'review-'+review} title="Officer recommendations" reports={turnAdvice}
           soundOn={speechEnabled} autoPlayed={reviewVoices.current} reportId={'review-'+review} onFinished={()=>reviewTurn(review+1)}/>
@@ -221,6 +230,10 @@ export function Battle(p:BattleProps){
         {loadError?<><p role="alert">{loadError}</p><button onClick={()=>retry(attempt+1)}>Retry flight recorder</button></>:
           recording===null?<p role="status">Reading the flight recorder…</p>:recording.length===0?<p>The engagement ended before the first turn resolved.</p>:
           <><button class="primary" onClick={()=>{setHighlights(false);reviewTurn(0);}}>Replay entire engagement · {recording.length} {recording.length===1?'turn':'turns'} ↗</button>
+            {recording.some(r=>r.captain?.radio)&&<details class="radio-log"><summary>Rival radio log</summary>{recording.map((r,i)=>{
+              const message=r.captain?.radio;
+              return message&&<div key={r.turn}><button class="text-button" onClick={()=>reviewTurn(i)}>Turn {r.turn} · {message.from} ↗</button><p>{message.text}</p></div>;
+            })}</details>}
             <CrewDebrief title="Officer recommendations" reports={officers} soundOn={speechEnabled} readAutomatically={false} autoPlayed={announcedReports.current} reportId="after-action"/></>}
       </section>}
       {p.past&&s.turn>1&&<button onClick={()=>show('history')}>Flight recorder</button>}
@@ -265,7 +278,7 @@ export function Battle(p:BattleProps){
       {room?.locked[enemy(side)]&&!locked&&<small class="hint">Opponent’s orders are sealed.</small>}
       {locked&&room?.deadline&&<p class="hint">Opponent window · {Math.max(0,Math.ceil((room.deadline-now)/60000))} min {now>=room.deadline&&<button onClick={()=>p.send?.({type:'claim'})}>Claim result</button>}</p>}
       <div class="under-actions">{p.replay&&<button class="text-button" onClick={p.enterReplay}>Review last turn</button>}{p.past&&s.turn>2&&<button class="text-button" onClick={()=>show('history')}>Flight recorder</button>}</div></>}
-    </div>{replay&&<button class="primary wide" onClick={exitReplay}>{result?'After-action report':'Issue turn '+s.turn+' orders'} ↗</button>}{!replay&&!result&&<button class="primary wide" disabled={disabled||!order||!!guidedOrders&&!preview} onClick={p.commit}>{p.busy?'Resolving…':waiting?'Waiting for opponent':locked?'Orders sealed':'Commit fleet orders'} <ArrowMark/></button>}</section></div>
+    </div>{replay&&<button class="primary wide" onClick={exitReplay}>{result?'After-action report':'Issue turn '+s.turn+' orders'} ↗</button>}{!replay&&!result&&<button class="primary wide" disabled={p.busy||locked||waiting||!order||!!guidedOrders&&!preview} onClick={p.commit}>{p.planning?'Rival captain is planning…':p.busy?'Resolving…':p.sealed?'Resolve sealed orders':waiting?'Waiting for opponent':locked?'Orders sealed':'Commit fleet orders'} <ArrowMark/></button>}</section></div>
     {sheet==='course'&&order&&!replay&&!result&&<Sheet title="Set X/Y course" close={()=>show('')}>
       <p>Plot a waypoint in meters from the sector origin. {ship.fit.name} is at X {Math.round(ship.x)}, Y {Math.round(ship.y)}.</p>
       <form onSubmit={e=>{
@@ -301,7 +314,8 @@ export function Battle(p:BattleProps){
       <p>{mission(s.id).objective}</p>
       <p>{mission(s.id).limit?'Mission limit · '+mission(s.id).limit+' turns.':'Withdrawal opens on turn eleven.'} Each turn resolves sixteen seconds of simultaneous orders.</p>
       <div class="unit-row"><span>Engagement field</span><strong>{s.field?'Planetary gravity':'Deep-space inertial'}</strong></div>
-      {!room&&!s.result&&<button onClick={()=>show('concede')}>Concede engagement</button>}
+      {p.captainControls}
+      {!room&&!s.result&&<button disabled={p.busy||p.sealed} onClick={()=>show('concede')}>Concede engagement</button>}
     </Sheet>}
     {sheet==='room'&&room&&<Sheet title="Private match" close={()=>show('')}><div class="roomcode">{room.room}</div><p>{room.occupied?'Two seats assigned.':'Send this code or invitation link to the other commander.'} {room.online[enemy(side)]?'Opponent connected.':'Opponent offline.'}</p><button onClick={async()=>{const url=new URL(location.href);url.search='?join='+room.room;try{await navigator.clipboard.writeText(url.href);note('Invitation copied.');}catch{note(url.href);}}}>Copy invitation link</button><p class="hint" role="status">{copy}</p><div class="chatlog">{room.chat.map(c=><p><b>{c.side===side?'You':'Opponent'}</b> {c.body}</p>)}</div><form class="inline" onSubmit={e=>{e.preventDefault();if(chat.trim()){p.send?.({type:'chat',body:chat});say('');}}}><input aria-label="Room message" maxLength={320} value={chat} onInput={e=>say(e.currentTarget.value)} placeholder="Message opponent"/><button>Send</button></form>{!s.result&&room.occupied&&<button class="text-button" onClick={()=>show('concede')}>Concede match</button>}</Sheet>}
     {sheet==='concede'&&<Sheet title="Concede this match?" close={()=>show(room?'room':'brief')}><p>Your opponent will win this engagement.</p><button onClick={()=>show(room?'room':'brief')}>Keep playing</button> <button onClick={()=>{p.surrender();show('');}}>Concede</button></Sheet>}

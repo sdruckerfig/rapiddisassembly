@@ -46,6 +46,7 @@ export function crewDamageReports(replay:Replay,side:Side,roster:Ship[]):CrewRep
   return [
     {station:'power',text:engineering.join(' ')||'No new hull or reactor damage reported.'},
     {station:'navigator',text:navigation.join(' ')||'No new maneuver or warp drive damage reported.'},
-    {station:'weapons',text:weapons.join(' ')||'No new damage to tactical systems reported.'}
+    {station:'weapons',text:weapons.join(' ')||'No new damage to tactical systems reported.'},
+    ...(replay.captain?.radio&&side===0?[{station:'comms' as const,text:'Rival transmission logged from '+replay.captain.radio.from+'. The recording is on the open channel.'}]:[])
   ];
 }

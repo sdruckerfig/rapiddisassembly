@@ -3,6 +3,7 @@ import type {Coordinates} from './course.ts';
 import {clamp,clone,enemy,mission,standard,specs,survivalValue,validBlueprint} from './catalog.ts';
 import type {Blueprint,Mission,Side,Weapon} from './catalog.ts';
 import type {Motion,Field,Burn} from './flight.ts';
+import type {CaptainTurn} from './captain.ts';
 export type Skill='cadet'|'captain'|'admiral';
 export type Special='none'|'heavy'|'seekers'|'fighters'|'board'|'tractor'|'withdraw';
 export type Trigger='time'|'range'|'last'|'hold';
@@ -18,7 +19,7 @@ export interface Config {exercise?:'coast'|'shield';id:Mission;seed:number;count
 export interface Pose {systems?:{charges:number[];shields:number[];limits:number[];drive:number;reactor:number;warp:number};id:string;x:number;y:number;a:number;hp:number;fuel:number;vx:number;vy:number;side:Side;status:Ship['status'];burn:boolean}
 export interface Frame {t:number;ships:Pose[];contacts:Pick<Contact,'x'|'y'|'kind'|'id'>[]}
 export interface Event {t:number;kind:'hit'|'miss'|'launch'|'intercept'|'capture'|'withdraw'|'system'|'destroy'|'board';from:string;to:string;text:string;arc?:number;mount?:number;weapon?:Weapon;impactFrom?:{x:number;y:number}}
-export interface Replay {rules?:number;turn:number;checksum:string;frames:Frame[];events:Event[]}
+export interface Replay {rules?:number;turn:number;checksum:string;frames:Frame[];events:Event[];captain?:CaptainTurn}
 export const nextRandom=(s:State)=>((s.rng=(Math.imul(s.rng,1664525)+1013904223)>>>0)/4294967296);
 export const active=(s:State,side?:Side)=>s.ships.filter(x=>x.status==='active'&&(side===undefined||x.side===side));
 export const distance=(a:{x:number;y:number},b:{x:number;y:number})=>Math.hypot(a.x-b.x,a.y-b.y);

@@ -14,6 +14,12 @@ export function officerReview(turns:Replay[],side:Side,roster:Ship[]):CrewReport
     function report(station:Finding['station'],priority:number,text:string){
       if(priority>(findings.get(station)?.priority??-1))findings.set(station,{station,priority,turn:replay.turn,text});
     }
+    if(replay.captain?.radio&&side===0){
+      const sender=replay.captain.radio.from;
+      const sentFire=replay.events.some(e=>e.from===sender&&(e.kind==='launch'||e.kind==='hit'));
+      report('comms',sentFire?2:1,sentFire?'The hail from '+sender+' coincided with outgoing fire. Check its firing events before responding to the next taunt.':
+        sender+' hailed us on the open channel. Compare the transmission with the contact track before changing course.');
+    }else report('comms',0,'No rival hail was recorded. Use the contact tracks in the flight recorder to identify who fired first.');
     for(const before of start.ships.filter(h=>h.side===side&&h.status==='active')){
       const after=end.ships.find(h=>h.id===before.id);
       if(!after)continue;
@@ -45,7 +51,8 @@ export function officerReview(turns:Replay[],side:Side,roster:Ship[]):CrewReport
       }
     }
   }
-  return (['power','navigator','weapons'] as const).map(station=>{
+  const stations:CrewReport['station'][]=['power','navigator','weapons','comms'];
+  return stations.map(station=>{
     const f=findings.get(station);
     return {station,text:f?'Turn '+f.turn+' · '+f.text:'No usable station telemetry was recorded.'};
   });

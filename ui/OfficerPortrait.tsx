@@ -2,6 +2,7 @@ import type {ReadbackStation} from '../game/bridge.ts';
 
 type Officer=Exclude<ReadbackStation,'bridge'>;
 export const officers={
+  comms:{role:'Communications Officer',portrait:'/crew/comms.webp'},
   navigator:{role:'Navigator',portrait:'/crew/navigator.webp'},
   weapons:{role:'Weapons Officer',portrait:'/crew/weapons.webp'},
   power:{role:'Engineer',portrait:'/crew/engineer.webp'}

@@ -10,8 +10,11 @@ import {officers,OfficerPortrait} from './OfficerPortrait.tsx';
 import {listen} from './microphone.ts';
 import {duckMusic} from './audio.ts';
 import {readSetting,setSetting} from './session.ts';
+import {speakRadio} from './crew-audio.ts';
+import {recordedHail} from '../game/captain.ts';
+import type {LoggedHail} from '../game/captain.ts';
 
-interface Props {state:State;side:Side;ship:Ship;orders:Orders;disabled:boolean;soundOn:boolean;replay:Replay|null;apply:(orders:Orders,ship:string)=>void;commit:()=>void}
+interface Props {state:State;side:Side;ship:Ship;orders:Orders;disabled:boolean;soundOn:boolean;replay:Replay|null;lastHail?:LoggedHail;apply:(orders:Orders,ship:string)=>void;commit:()=>void}
 interface NativeRecognition {lang:string;interimResults:boolean;start:()=>void;stop:()=>void;abort:()=>void;onresult:((e:{results:{[index:number]:{[index:number]:{transcript:string}}}})=>void)|null;onend:(()=>void)|null;onerror:((e:{error:string})=>void)|null}
 type Line={who:'You'|'Bridge';text:string;station?:ReadbackStation};
 export function BridgeConsole(props:Props){
@@ -39,6 +42,13 @@ export function BridgeConsole(props:Props){
       playback.current=playReadback(reply,speaker,reason=>{if(live.current)setVoiceError(reason);},next=>{if(live.current)setRetry(()=>next);});
     }
     try{
+      if(station==='comms'){
+        const radio=p.lastHail??recordedHail(p.replay);
+        const reply=radio?'Last hail from '+radio.from+', turn '+radio.turn+'. “'+radio.text+'”':'Communications online. No rival transmissions logged.';
+        line('Bridge',reply,'comms');
+        if(readEnabled.current&&latest.current.soundOn)playback.current=speakRadio(reply,error=>{if(live.current)setVoiceError(error??'');},undefined,'comms');
+        return;
+      }
       if(confirm.current&&/^(yes|confirm|confirm commit|affirmative|commit now)$/.test(q)){
         confirm.current=false;respond('Committing fleet orders.');p.commit();return;
       }
@@ -120,11 +130,12 @@ export function BridgeConsole(props:Props){
       stop.current=cancel=>cancel?recog.abort():recog.stop();recog.start();status('listening');
     }catch(e){stop.current=null;duckMusic(false);status('ready');line('Bridge',e instanceof Error?e.message:'Microphone unavailable.');}
   }
-  return <section class="bridge-comms" aria-label="Bridge voice control"><div class="comms-title"><h3>Bridge comms</h3><button class={'talk '+(phase==='listening'?'listening':'')} disabled={props.disabled||!['ready','listening'].includes(phase)} aria-pressed={phase==='listening'} onClick={microphone}>{phase==='ready'?'◉ Speak orders':phase==='listening'?'■ Finish transmission':phase==='opening'?'Opening mic…':phase==='transcribing'?'Transcribing…':'Interpreting…'}</button></div>
+  return <section class="bridge-comms" aria-label="Bridge voice control"><div class="comms-title"><div class="radio-officer"><OfficerPortrait station="comms"/><div><h3>Bridge comms</h3><small>Communications Officer</small></div></div><button class={'talk '+(phase==='listening'?'listening':'')} disabled={props.disabled||!['ready','listening'].includes(phase)} aria-pressed={phase==='listening'} onClick={microphone}>{phase==='ready'?'◉ Speak orders':phase==='listening'?'■ Finish transmission':phase==='opening'?'Opening mic…':phase==='transcribing'?'Transcribing…':'Interpreting…'}</button></div>
     <form onSubmit={e=>{e.preventDefault();void handle(draft);}}><input aria-label="Message the bridge" maxLength={550} value={draft} onInput={e=>setDraft(e.currentTarget.value)} placeholder="Face Vesper and burn for four seconds" disabled={props.disabled||phase!=='ready'}/><button disabled={!draft.trim()||props.disabled||phase!=='ready'}>Send</button></form>
     {lines.length>0&&<div class="comms-log" role="log" aria-live="polite">{lines.slice(-4).map(l=><p class="comms-line">{l.station&&l.station!=='bridge'&&<OfficerPortrait station={l.station}/>}<span><b>{l.station&&l.station!=='bridge'?officers[l.station].role:l.who}</b> {l.text}</span></p>)}</div>}
     {props.soundOn&&readback&&voiceError&&<small role="status">{voiceError}</small>}
     {props.soundOn&&readback&&retry&&<button type="button" onClick={retry}>Play readback</button>}
-    <label class="comms-readback"><input type="checkbox" checked={readback} onChange={e=>{read(e.currentTarget.checked);setSetting('bridgeReadback',e.currentTarget.checked);}}/> Spoken readback with sound on</label>
+    <div class="comms-footer"><label class="comms-readback"><input type="checkbox" checked={readback} onChange={e=>{read(e.currentTarget.checked);setSetting('bridgeReadback',e.currentTarget.checked);}}/> Spoken readback with sound on</label>
+      {(props.lastHail||props.replay?.captain?.radio)&&<button class="text-button" disabled={props.disabled||phase!=='ready'} onClick={()=>void handle('Repeat last transmission')}>Repeat last transmission</button>}</div>
   </section>;
 }

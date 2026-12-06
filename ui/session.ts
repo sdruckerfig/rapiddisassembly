@@ -1,5 +1,6 @@
 import type {Config,Orders,Replay,State} from '../game/state.ts';
 import type {Side} from '../game/catalog.ts';
+import type {CaptainSettings,LoggedHail,SealedTurn} from '../game/captain.ts';
 import type {Request,Response,RoomView,Seat} from '../net/protocol.ts';
 type MatchSummary={key:string;mission:Config['id'];mode:'local'|'solo';turn:number;complete:boolean;updated:number};
 function catalogMatch(store:IDBObjectStore,m:LocalMatch){
@@ -30,7 +31,7 @@ export async function activateMatch(key:string):Promise<LocalMatch>{
   });
 }
 export interface DuelBenchmark {hull:number;warp:number}
-export interface LocalMatch {version:1;previousDuel?:DuelBenchmark;revision?:number;key:string;mode:'solo'|'local';config:Config;state:State;side:Side;hidden:boolean;first:Orders|null;replay:Replay|null;drafts:Orders|null}
+export interface LocalMatch {version:1;previousDuel?:DuelBenchmark;revision?:number;key:string;mode:'solo'|'local';config:Config;state:State;side:Side;hidden:boolean;first:Orders|null;replay:Replay|null;drafts:Orders|null;captain?:CaptainSettings;pending?:SealedTurn;lastHail?:LoggedHail}
 let dbPromise:Promise<IDBDatabase>|undefined;
 function database(){return dbPromise??=new Promise((yes,no)=>{const q=indexedDB.open('cosmic-fleet',1);
   q.onupgradeneeded=()=>{q.result.createObjectStore('active');q.result.createObjectStore('turns');};

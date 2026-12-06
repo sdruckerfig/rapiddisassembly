@@ -395,3 +395,20 @@ dialog:has(.ship-references) { width:min(780px,calc(100% - 26px)); }
   .mast .audio-tools button { min-width:32px; min-height:40px; padding-inline:3px; order:0; }
   .mast .sound[aria-pressed=false] span[aria-hidden] { color:var(--muted); text-decoration:line-through; }
 }
+.captain-controls { display:grid; gap:.55rem; padding:.8rem; margin:.7rem 0; border:1px solid var(--line); min-width:0; }
+.captain-controls legend { font-weight:650; padding:0 .3rem; }
+.captain-controls .field-pair, .captain-controls .hint, .captain-controls .check { margin:0; }
+.captain-controls .check { display:flex; align-items:center; gap:.45rem; }
+.captain-controls input[type=checkbox] { width:auto; }
+.radio-officer { display:flex; align-items:center; gap:.55rem; }
+.radio-officer small, .rival-radio small, .captain-credit { color:var(--muted); font-size:.8rem; }
+.rival-radio { display:flex; align-items:flex-start; gap:.7rem; padding:.7rem; margin:.5rem 0; background:#18272b; border-left:2px solid #83c8c6; }
+.rival-radio div { min-width:0; }
+.rival-radio small, .rival-radio strong { display:block; }
+.rival-radio strong span { color:var(--muted); font-weight:400; }
+.rival-radio blockquote { margin:.3rem 0; overflow-wrap:anywhere; }
+.captain-credit { margin:.35rem 0; }
+.comms-footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.25rem .75rem; }
+.radio-log { border-block:1px solid var(--line); padding:.6rem 0; }
+.radio-log summary { cursor:pointer; font-weight:650; }
+.radio-log p { margin:.1rem 0 .5rem; overflow-wrap:anywhere; }

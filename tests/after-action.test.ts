@@ -14,7 +14,8 @@ test('officers cite recorded turns and attribute intercepted launches to the cor
     entry(2,[{t:6,kind:'hit',from:rival.id,to:own.id,arc:4,text:'Phaser hit'},
       {t:8,kind:'miss',from:own.id,to:rival.id,text:'Phaser · outside mount sector'}])];
   const reports=officerReview(records,0,state.ships);
-  assert.deepEqual(reports.map(r=>r.station),['power','navigator','weapons']);
+  assert.deepEqual(reports.map(r=>r.station),['power','navigator','weapons','comms']);
+  assert.match(reports[3].text,/No rival hail was recorded/);
   assert.match(reports[0].text,/Turn 2 .*Kestrel took 1 hit on sector 5/);
   assert.match(reports[1].text,/Turn 2 .*outside its mount sector/);
   assert.match(reports[2].text,/Turn 1 .*Kestrel had a launch intercepted/);

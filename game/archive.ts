@@ -3,11 +3,13 @@ import {resolve} from './combat.ts';
 import {stateHash} from './record.ts';
 import {contactKinds,createGame,scores,validOrders} from './state.ts';
 import type {Config,Orders,Replay,State} from './state.ts';
+import {validCaptainTurn,validSealedTurn,validSettings} from './captain.ts';
+import type {CaptainSettings,SealedTurn} from './captain.ts';
 
 export type RecordedTurn={orders:[Orders,Orders];replay:Replay};
-export type Checkpoint={state:State;drafts:Orders|null;side:0|1;first:Orders|null;hidden:boolean};
+export type Checkpoint={state:State;drafts:Orders|null;side:0|1;first:Orders|null;hidden:boolean;pending?:SealedTurn};
 type Mode='solo'|'local';
-export interface FlightRecord {version:2;config:Config;mode:Mode;turns:RecordedTurn[];checkpoint:Checkpoint}
+export interface FlightRecord {version:2;config:Config;mode:Mode;turns:RecordedTurn[];checkpoint:Checkpoint;captain?:CaptainSettings}
 function validConfig(c:Config){
   return c&&scenarios.some(m=>m.id===c.id)&&Number.isSafeInteger(c.seed)&&Number.isInteger(c.count)&&c.count>=1&&c.count<=4
     &&(c.wing===undefined||Number.isInteger(c.wing)&&c.wing>=1&&c.wing<=4)&&['cadet','captain','admiral'].includes(c.skill)
@@ -27,6 +29,8 @@ function validReplay(r:Replay,state:State,turn:number){
 export function unpackFlight(value:unknown):FlightRecord{
   const x=value as FlightRecord|undefined,version=Number(x?.version);
   if(!x||![1,2].includes(version)||!validConfig(x.config)||!['solo','local'].includes(x.mode)||!Array.isArray(x.turns)||x.turns.length>1000)throw Error('Unrecognized flight record.');
+  const soloCaptain=x.mode==='solo'&&!x.config.exercise;
+  if(x.captain!==undefined&&(!soloCaptain||!validSettings(x.captain)))throw Error('Invalid opponent settings.');
   let state=createGame(x.config);
   const turns:RecordedTurn[]=[];
   for(const entry of x.turns){
@@ -36,6 +40,7 @@ export function unpackFlight(value:unknown):FlightRecord{
     if(rules!==1&&rules!==2)throw Error('This record needs a newer version of Rapid Disassembly: Space Fleet Tactics.');
     const out=resolve(state,pair[0],pair[1],rules);
     if(version===2&&!validReplay(entry.replay,out.state,state.turn))throw Error('Invalid replay for turn '+state.turn+'.');
+    if(version===2&&entry.replay.captain!==undefined&&(!soloCaptain||!validCaptainTurn(entry.replay.captain,state)))throw Error('Invalid captain recording for turn '+state.turn+'.');
     state=out.state;turns.push({orders:pair,replay:version===1?out.replay:entry.replay});
   }
   let checkpoint:Checkpoint={state,side:0,first:null,hidden:false,drafts:null};
@@ -46,7 +51,9 @@ export function unpackFlight(value:unknown):FlightRecord{
     if(!c||!c.state||stateHash(c.state)!==stateHash(state)||![0,1].includes(c.side)||typeof c.hidden!=='boolean'
       ||(c.side===1?(x.mode!=='local'||!validOrders(state,0,c.first)):c.first!==null)
       ||(c.drafts!==null&&!validOrders(state,c.side,c.drafts)))throw Error('The saved command checkpoint is inconsistent.');
-    checkpoint={...c,state};
+    const p=c.pending;
+    if(p!==undefined&&(!soloCaptain||c.hidden||!validSealedTurn(p,state)))throw Error('Invalid sealed captain orders.');
+    checkpoint={state,side:c.side,first:c.first,drafts:c.drafts,hidden:c.hidden,...(p?{pending:p}:{})};
   }
-  return {version:2,config:x.config,mode:x.mode,turns,checkpoint};
+  return {version:2,config:x.config,mode:x.mode,turns,checkpoint,...(x.captain?{captain:x.captain}:{})};
 }

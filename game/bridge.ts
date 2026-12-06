@@ -9,8 +9,10 @@ export type Verb=typeof verbs[number];
 export interface Instruction {action:Verb;ship?:string;target?:string;x?:number;y?:number;value?:number;at?:number;mount?:string}
 export interface Context {ship:string;last?:Verb;previousInstruction?:Instruction}
 export type Answer={orders:Orders;reply:string;context:Context};
-export type ReadbackStation='bridge'|'power'|'weapons'|'navigator';
+export type ReadbackStation='bridge'|'power'|'weapons'|'navigator'|'comms';
+export const radioQuery=(input:string)=>/^(?:(?:communications(?: officer)?|comms)[, ]+)?(?:radio check|comms check|(?:repeat |replay |read |play )?(?:the )?last (?:enemy |rival |radio )?(?:transmission|hail|message)|(?:radio|comms) (?:report|status))$/i.test(input);
 export function orderStation(input:string,actions:Instruction[]=[]):ReadbackStation{
+  if(radioQuery(input))return 'comms';
   if(actions.some(i=>['engines','weapons','shields','focus'].includes(i.action))||/\b(power|reactor|batter(?:y|ies))\b/i.test(input))return 'power';
   if(actions.some(i=>['fire','hold','seekers','heavy','fighters'].includes(i.action))||/\b(weapons?|fire|firing|shot|miss|banks?|phasers?|railguns?|missiles?|busters?|seekers?|torpedoes|torpedo)\b/i.test(input))return 'weapons';
   if(actions.some(i=>['target','face','retrograde','heading','course','coast','burn','throttle','withdraw'].includes(i.action)))return 'navigator';

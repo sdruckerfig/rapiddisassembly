@@ -17,3 +17,7 @@ Weapons Officer. A middle-aged man, cropped ash-brown hair, long angular face, h
 ## Engineer
 
 Engineer. A compact, broad-shouldered, middle-aged man with a heavy weathered brow, dense iron-grey and copper beard, and a broken-in dark work collar. Behind his gruff, booming delivery is someone who knows every sound the reactor makes. Warm practical lamp at one shoulder, subtle grease on a temple, a glint of amusement in his eyes. Out-of-focus copper coolant lines. Grounded working engineer, human proportions.
+
+## Communications Officer
+
+Generate a single square cinematic 35mm editorial head-and-shoulders portrait of the Communications Officer for Rapid Disassembly, an original hard-science-fiction fleet tactics game. A confident Black woman in her late thirties with close natural curls, a worn single-ear headset with a short boom microphone, and a wry half-smile as she listens to a rival captain. Eyes at the upper third, well exposed, face in three-quarter view, readable as a tiny avatar. Charcoal woven high-collar utility uniform with an aged brass fastener, soft amber console light on her face, a dim teal patch panel blurred behind her. Naturalistic skin texture, subtle film grain, human proportions. Single fictional person, no text, no logos, borderless.
