@@ -5,17 +5,18 @@ import {crewDamageReports} from '../game/damage-report.ts';
 import {CrewDebrief} from './CrewDebrief.tsx';
 import {OfficerPortrait,StationLegend} from './OfficerPortrait.tsx';
 import {useEffect,useMemo,useRef,useState} from 'preact/hooks';
-import {clamp,enemy,mission,weapons} from '../game/catalog.ts';
+import {bankChargePercent,clamp,enemy,mission,weapons} from '../game/catalog.ts';
 import type {Side} from '../game/catalog.ts';
-import {active,direction,distance,power,fundedPower,shieldLimit,scorecard} from '../game/state.ts';
+import {active,direction,distance,power,fundedPower,reportedResult,shieldLimit,scorecard} from '../game/state.ts';
 import type {FireOrder,Order,Orders,Replay,Ship,State,Trigger,Special} from '../game/state.ts';
-import {frameAt,sector} from '../game/combat.ts';
+import {armedCharges,frameAt,sector} from '../game/combat.ts';
 import {TURN} from '../game/flight.ts';
-import {breakupDuration,breakupLead,replayEndTime} from './director.ts';
+import {breakupDuration,breakupLead,replayEndTime,replayEventSubject} from './director.ts';
 import {BridgeConsole} from './BridgeConsole.tsx';
 import {RadioTransmission} from './RadioTransmission.tsx';
 import type {ComponentChildren} from 'preact';
 import type {LoggedHail} from '../game/captain.ts';
+import {recordedHail} from '../game/captain.ts';
 import {TacticalSystems} from './TacticalSystems.tsx';
 import {combatMusic,cue} from './audio.ts';
 import {CommandPlot} from './CommandPlot.tsx';
@@ -159,7 +160,12 @@ export function Battle(p:BattleProps){
   const fr=replay?frameAt(replay,t):undefined;
   const selectedEvent=eventIndex===null?undefined:replay?.events[eventIndex];
   const source=fr?.ships.find(h=>h.id===selectedEvent?.from),victim=fr?.ships.find(h=>h.id===selectedEvent?.to);
-  const result=s.result,viewShip=s.ships.find(h=>h.id===inspected)??ship;
+  const result=useMemo(()=>reportedResult(s),[s]),viewShip=s.ships.find(h=>h.id===inspected)??ship;
+  const scoreMargin=result?Math.abs(result.score[0]-result.score[1]):0;
+  const scoreDigits=scoreMargin?clamp(Math.ceil(-Math.log10(scoreMargin)),1,15):1;
+  const draftCharges=order&&!replay&&!result?armedCharges(ship,order):[];
+  const viewSecond=replay?Math.min(t,TURN):fleetView||result?0:inspect;
+  const clockPrecision=!replay&&!Number.isInteger(viewSecond*2)?2:1;
   const pose=fr?.ships.find(h=>h.id===viewShip.id),viewSide=pose?.side??viewShip.side;
   const contact=viewShip.id===ship.id&&target&&target.id!==viewShip.id?target:s.ships.find(h=>(fr?.ships.find(v=>v.id===h.id)?.side??h.side)!==viewSide);
   const contactPose=fr?.ships.find(h=>h.id===contact?.id)??contact;
@@ -169,18 +175,34 @@ export function Battle(p:BattleProps){
     inspectShip(s.ships[(index+step+s.ships.length)%s.ships.length].id);
     setInspectionBank(0);
   }
+  function inspectEvent(index:number){
+    const event=replay?.events[index];
+    if(!event)return;
+    pauseReplay();
+    slide(event.t);
+    focusEvent(index);
+    const subject=replayEventSubject(event);
+    inspectShip(subject);
+    if(selectable.some(h=>h.id===subject)){
+      select(subject);
+      if(subject===event.from&&event.mount!==undefined)selectBank(event.mount);
+    }else{
+      setInspectionBank(subject===event.from?event.mount??0:0);
+    }
+  }
   const unread=room?.chat.filter(c=>c.side!==side&&c.at>readChat).length??0;
   useEffect(()=>{if(sheet==='room'&&room?.chat.length)markChat(room.chat.at(-1)!.at);},[sheet,room?.chat.length]);
   useEffect(()=>{if(result&&!replay)cue('finish',p.soundOn);},[result,!!replay]);
   const lastImpact=p.soloDuel&&result?p.replay?.events.findLast(e=>e.kind==='hit'&&s.ships.some(h=>h.id===e.to&&h.status==='wreck')):undefined;
   const reportedMoment=replay&&finishedTurn===replay.checksum?(losses.find(e=>e.to===ship.id)??losses.at(-1)??replay.events.find(e=>e.to===ship.id&&e.kind==='hit'&&e.arc!==undefined&&!e.text.includes('absorbed 0 '))):undefined;
-  const markedSector=preview==='shield'?order?.focus:liveMoment?.kind==='hit'&&liveMoment.to===ship.id&&caption?liveMoment.arc:reportedMoment?.arc;
+  const markedHit=selectedEvent??(caption?liveMoment:reportedMoment);
+  const markedSector=preview==='shield'&&viewShip.id===ship.id?order?.focus:markedHit?.to===viewShip.id?markedHit.arc:undefined;
   const hullPercent=Math.ceil(100*ship.hp/ship.maxHp);
   const challengeMet=result?.winner===side&&p.previousDuel&&(p.previousDuel.warp<ship.fit.units.warp
     ? ship.warp===ship.fit.units.warp : hullPercent>p.previousDuel.hull||hullPercent===100);
   const panelTitle=review!==null?'Engagement replay':replay?'Turn replay':result?'After-action report':'Command orders';
   const heardRadio=useRef(new Set<string>());
-  const radio=replay?.captain?.radio;
+  const radio=recordedHail(replay);
   return <main class="workpage battle" data-pane={pane}><div class="page-title"><div><small class="eyebrow">{mission(s.id).sector} / {room?'Online match':'Local command'}</small><h1>{mission(s.id).name}</h1></div><div class="inline">{room&&<button onClick={()=>show('room')}>Room {room.room}{unread>0&&<small class="chat-count">{unread}</small>}</button>}<button onClick={()=>show('brief')}>Briefing</button><button onClick={p.leave}>Operations ↗</button></div></div>
     {p.training&&<aside class="exercise" aria-label="Flight exercise"><strong>Flight school · Coast and turn</strong>
       {p.replay?(()=>{const first=p.replay.frames[0].ships.find(h=>h.id==='K1')!,last=p.replay.frames.at(-1)!.ships.find(h=>h.id==='K1')!;
@@ -189,7 +211,7 @@ export function Battle(p:BattleProps){
       })():<p>Set heading to 60°, leave the burn duration at zero, and allocate at least three power units to maneuver. Commit to see the bow rotate while the ship keeps drifting.</p>}</aside>}
     {p.error&&<p class="notice" role="status">{p.error}</p>}
     <div class="pane-switch" aria-label="Battle view">{['Fleet view','Instruments','Command'].map(x=><button aria-pressed={pane===x} onClick={()=>setPane(x)}>{x}</button>)}</div>
-    <div class="battle-grid"><section class="visual-card"><div class="visual-head"><span class="live-dot"/>{replay?'Resolved flight':fleetView?'Fleet camera':'Tactical plot'}<span class="right mono">{replay?'T + '+Math.min(t,TURN).toFixed(1)+' s':'T + 00.0 s'} / 16.0</span></div>
+    <div class="battle-grid"><section class="visual-card"><div class="visual-head"><span class="live-dot"/>{replay?'Resolved flight':fleetView?'Fleet camera':'Tactical plot'}<span class="right mono">T + {viewSecond.toFixed(clockPrecision)} s / {TURN.toFixed(1)}</span></div>
       <div class="battle-view"><Viewport data={{state:s,mode:replay?(cinema?'cinema':'plot'):fleetView?'bridge':'plot',frame:fr,time:t,readReplayTime:()=>time.current,plotTime:inspect,plotMount:bankIndex,shieldPreview:preview==='shield'?order?.focus:undefined,event:selectedEvent,replay:replay??undefined,losses,ship,order,side,reduced:p.reduced,zoom,quality:'high'}}/>
         <div class="view-tools"><button aria-label="Zoom out" onClick={()=>setZoom(Math.max(.5,zoom-.2))}>−</button><button class="mono" aria-label="Reset zoom" onClick={()=>setZoom(1)}>{zoom.toFixed(1)}×</button><button aria-label="Zoom in" onClick={()=>setZoom(Math.min(2.4,zoom+.2))}>+</button>{!replay&&<button onClick={()=>setFleetView(!fleetView)}>{fleetView?'Tactical plot':'Fleet camera'}</button>}{replay&&<button onClick={()=>cam(!cinema)}>{cinema?'Overhead plot':'Cinematic camera'}</button>}</div>
         {replay&&(caption||reportedMoment)&&<p class="battle-caption">{caption||(reportedMoment&&describeMoment(reportedMoment,s.ships))}</p>}
@@ -200,7 +222,7 @@ export function Battle(p:BattleProps){
       {!replay&&preview&&<div class="mobile-turn"><button class="wide" onClick={()=>setPane('Command')}>Review orders ↗</button></div>}
       <div class="instrument-scroll" role="region" aria-label="Ship instruments" tabIndex={0}><TacticalSystems key={viewShip.id}
         navigation={s.ships.length>1&&<div class="ship-cycle" role="group" aria-label="Inspect fleet ships"><button aria-label="Previous ship" onClick={()=>browseShip(-1)}>‹</button><span>{s.ships.indexOf(viewShip)+1} / {s.ships.length}</span><button aria-label="Next ship" onClick={()=>browseShip(1)}>›</button></div>}
-        markedSector={viewShip.id===ship.id?markedSector:undefined} ship={viewShip} relativeSpeed={relative} targetName={contact?.fit.name} orders={replay||result?undefined:orders[viewShip.id]} pose={pose} events={((replay??p.replay)?.events??[]).filter(e=>!replay||e.t<=t)} inReplay={!!replay} visible={!room||(viewSide===side&&viewShip.side===side)} selected={viewShip.id===ship.id?bankIndex:inspectionBank} onMount={i=>{
+        markedSector={markedSector} ship={viewShip} relativeSpeed={relative} targetName={contact?.fit.name} orders={replay||result?undefined:orders[viewShip.id]} pose={pose} events={((replay??p.replay)?.events??[]).filter(e=>!replay||e.t<=t)} inReplay={!!replay} visible={!room||(viewSide===side&&viewShip.side===side)} selected={viewShip.id===ship.id?bankIndex:inspectionBank} onMount={i=>{
         if(viewShip.id!==ship.id){setInspectionBank(i);return;}
         selectBank(i);
         if(!replay&&!result)setInspect(orders[ship.id]?.banks?.[i]?.second??orders[ship.id]?.second??0);
@@ -218,20 +240,20 @@ export function Battle(p:BattleProps){
           <button onClick={()=>reviewTurn(review+1)}>{review+1===(recording?.length??0)?'Finish review':'Play next turn'} ↗</button></>}
         {review===null&&finishedTurn===replay.checksum&&<CrewDebrief key={side+'-'+replay.turn+'-'+replay.checksum} reports={crewDamageReports(replay,side,s.ships)} soundOn={p.soundOn&&readSetting('bridgeReadback',true)} autoPlayed={announcedReports.current} reportId={side+'-'+replay.turn+'-'+replay.checksum}/>}
         {finishedTurn===replay.checksum&&facing&&order&&!result&&replay.turn===s.turn-1&&<button class="defensive-preview" onClick={()=>{exitReplay();draftManeuver('shield');}}>Preview a defensive turn ↗</button>}
-        <div class="events"><small class="eyebrow">Event log</small>{!replay.events.some(e=>e.t<=t)?<p>{t<16?'Watching for contact…':'Both fleets coasted through this interval.'}</p>:replay.events.filter(e=>e.t<=t).map((e,i)=><button class={eventIndex===i?'event-selected':e.t<=t?'passed':''} aria-pressed={eventIndex===i} key={i} onClick={()=>{pauseReplay();slide(e.t);focusEvent(i);const involved=selectable.find(h=>h.id===e.to)??selectable.find(h=>h.id===e.from);if(involved){select(involved.id);inspectShip(involved.id);}if(e.mount!==undefined&&involved?.id===e.from)selectBank(e.mount);}}><time>{e.t.toFixed(2)} s</time><span><span class="mono">{e.from} → {e.to}</span><strong>{e.text}</strong></span></button>)}</div>
+        <div class="events"><small class="eyebrow">Event log</small>{!replay.events.some(e=>e.t<=t)?<p>{t<16?'Watching for contact…':'Both fleets coasted through this interval.'}</p>:replay.events.filter(e=>e.t<=t).map((e,i)=><button class={eventIndex===i?'event-selected':e.t<=t?'passed':''} aria-pressed={eventIndex===i} key={i} onClick={()=>inspectEvent(i)}><time>{e.t.toFixed(2)} s</time><span><span class="mono">{e.from} → {e.to}</span><strong>{e.text}</strong></span></button>)}</div>
       {selectedEvent&&source&&victim&&<div class="event-analysis" aria-live="polite"><strong class="mono">{selectedEvent.from} → {selectedEvent.to} · {selectedEvent.t.toFixed(2)} s</strong><p>{selectedEvent.text}{selectedEvent.text.includes('tracking lost')?' · The bank discharged and the shot missed.':''}</p>{source.id!==victim.id&&<small>Range {(distance(source,victim)/1000).toFixed(2)} km · attacker sector {sector(source.a,direction(source,victim))+1}{selectedEvent.arc!==undefined?' · impacted sector '+(selectedEvent.arc+1):''}</small>}</div>}
       </div></>:
       result?<><h3>{result.winner===null?'Draw':result.winner===side?'Victory':'Defeat'}</h3><p>{lastImpact?describeMoment(lastImpact,s.ships):result.reason}</p>
       {p.soloDuel&&<div class="turn-outcome"><strong>{ship.fit.name} finished with {hullPercent}% hull and {ship.warp} of {ship.fit.units.warp} warp drives.</strong>
         {p.previousDuel&&<p>{challengeMet?'Challenge met':'Challenge missed'} · Previous run · {p.previousDuel.hull}% hull · {p.previousDuel.warp} working warp drives</p>}
-        <p>{ship.warp<ship.fit.units.warp?'Rematch challenge · Win with every warp drive intact.':hullPercent<100?'Rematch challenge · Win with more than '+hullPercent+'% hull.':'Rematch challenge · Win with your hull intact.'}</p></div>}<div class="scores"><div>Kestrel <strong>{result.score[0]}</strong></div><div>Sable <strong>{result.score[1]}</strong></div></div>
-      {scorecard(s).map(r=><div class="unit-row"><span>{r.name} · <span class="mono">{r.id}</span><small>{r.detail} · {r.side?'Sable':'Kestrel'}</small></span><strong class="mono">{r.value.toFixed(1)} pts</strong></div>)}
+        <p>{ship.warp<ship.fit.units.warp?'Rematch challenge · Win with every warp drive intact.':hullPercent<100?'Rematch challenge · Win with more than '+hullPercent+'% hull.':'Rematch challenge · Win with your hull intact.'}</p></div>}<div class="scores"><div>Kestrel <strong>{result.score[0].toFixed(scoreDigits)}</strong></div><div>Sable <strong>{result.score[1].toFixed(scoreDigits)}</strong></div></div>
+      {scorecard(s).map(r=><div class="unit-row"><span>{r.name} · <span class="mono">{r.id}</span><small>{r.detail} · {r.side?'Sable':'Kestrel'}</small></span><strong class="mono">{r.value.toFixed(scoreDigits)} pts</strong></div>)}
       {p.loadTurn&&<section class="engagement-report" aria-label="Engagement review">
         {loadError?<><p role="alert">{loadError}</p><button onClick={()=>retry(attempt+1)}>Retry flight recorder</button></>:
           recording===null?<p role="status">Reading the flight recorder…</p>:recording.length===0?<p>The engagement ended before the first turn resolved.</p>:
           <><button class="primary" onClick={()=>{setHighlights(false);reviewTurn(0);}}>Replay entire engagement · {recording.length} {recording.length===1?'turn':'turns'} ↗</button>
             {recording.some(r=>r.captain?.radio)&&<details class="radio-log"><summary>Rival radio log</summary>{recording.map((r,i)=>{
-              const message=r.captain?.radio;
+              const message=recordedHail(r);
               return message&&<div key={r.turn}><button class="text-button" onClick={()=>reviewTurn(i)}>Turn {r.turn} · {message.from} ↗</button><p>{message.text}</p></div>;
             })}</details>}
             <CrewDebrief title="Officer recommendations" reports={officers} soundOn={speechEnabled} readAutomatically={false} autoPlayed={announcedReports.current} reportId="after-action"/></>}
@@ -264,7 +286,7 @@ export function Battle(p:BattleProps){
           </fieldset>
           <fieldset class="order-card weapons-orders" disabled={disabled}>
             <StationLegend title="Weapons" station="weapons"/>
-            <Field name="Firing bank"><select value={order.mount} onChange={e=>patch({mount:+e.currentTarget.value})}><option value={-1}>All mounted weapons</option>{ship.fit.mounts.map((m,i)=><option value={i}>{String.fromCharCode(65+i)} · {weapons[m.type].label} · {ship.charges[i]} stored</option>)}</select></Field>
+            <Field name="Firing bank"><select value={order.mount} onChange={e=>patch({mount:+e.currentTarget.value})}><option value={-1}>All mounted weapons</option>{ship.fit.mounts.map((m,i)=><option value={i}>{String.fromCharCode(65+i)} · {weapons[m.type].label} · {bankChargePercent(m.type,draftCharges[i])}% charged</option>)}</select></Field>
         <div class="field-pair"><Field name="Fire control"><select value={order.trigger} onChange={e=>patch({trigger:e.currentTarget.value as Trigger})}>{Object.entries(triggerNames).map(([k,label])=><option value={k}>{label}</option>)}</select></Field>
         {order.trigger==='range'?<Field name="Range (m)"><input type="number" min="1" max="50000" value={order.range} onChange={e=>patch({range:clamp(+e.currentTarget.value,1,50000)})}/></Field>:
         <Field name="Fire at (s)"><input disabled={order.trigger!=='time'} type="number" min="1" max="16" value={order.second} onChange={e=>patch({second:clamp(Math.round(+e.currentTarget.value),1,16)})}/></Field>}</div>

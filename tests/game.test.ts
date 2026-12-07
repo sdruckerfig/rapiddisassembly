@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {clone,hulls,scenarios,standard,validBlueprint,volume} from '../game/catalog.ts';
-import {active,adjudicate,createGame,defaultOrders,defaults,scores,validOrders} from '../game/state.ts';
+import {active,adjudicate,createGame,defaultOrders,defaults,reportedResult,scores,validOrders} from '../game/state.ts';
 import {computer,frameAt,predict,resolve,sector} from '../game/combat.ts';
 for(const m of scenarios)test(m.name+' completes and is repeatable',()=>{
   let s=createGame(defaults(m.id));const start=clone(s);let turns=0;
@@ -40,6 +40,20 @@ test('both ships can be destroyed at the same instant',()=>{
   const s=createGame(defaults());s.rng=10;for(const h of s.ships){h.hp=1;h.shield.fill(0);h.fit.units.armor=0;h.fit.units.sensor=10;h.fit.units.jam=0;h.fit.mounts=[{type:'phaser',mask:255}];}
   const l=defaultOrders(s,0),r=defaultOrders(s,1);l.K1.shield=r.R1.shield=0;
   const out=resolve(s,l,r);assert.equal(active(out.state).length,0);assert.equal(out.state.result!.winner,null);
+});
+test('a surviving fraction of a point breaks a tie, including in reports for older replays',()=>{
+  const duel=createGame(defaults()),[kestrel,vesper]=duel.ships;
+  kestrel.status='wreck';kestrel.hp=0;
+  vesper.hp=.2*vesper.maxHp/vesper.scoreValue;
+  const old=clone(duel);
+  adjudicate(old,4,2);
+  assert.deepEqual(old.result?.score,[0,0]);assert.equal(old.result?.winner,null);
+  adjudicate(duel,4);
+  assert.equal(duel.result?.winner,1);assert.equal(duel.result.score[1].toFixed(1),'0.2');
+  assert.deepEqual(reportedResult(old),duel.result);
+  assert.equal(old.result?.winner,null);
+  old.result={winner:0,reason:'Commander conceded.',score:[0,0]};
+  assert.equal(reportedResult(old)?.winner,0);
 });
 test('survival points include cargo, station and in-zone battalions',()=>{
   const c=createGame(defaults('commerce')),before=scores(c)[1];c.ships[1].cargo-=3;assert.ok(Math.abs(before-scores(c)[1]-3*c.ships[1].scoreValue/16)<1);

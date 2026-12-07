@@ -2,7 +2,7 @@ import {stateHash} from './record.ts';
 import {clamp,clone,enemy,specs,weapons} from './catalog.ts';
 import type {Side} from './catalog.ts';
 import {advance,coast,STEP,TURN,wrap} from './flight.ts';
-import {active,adjudicate,defaultOrders,direction,distance,nextRandom,power,shieldLimit,validOrders,warpRequired} from './state.ts';
+import {active,adjudicate,currentReplayRules,defaultOrders,direction,distance,nextRandom,power,shieldLimit,validOrders,warpRequired} from './state.ts';
 import type {Contact,Event,Frame,Order,Orders,Replay,Ship,Skill,State} from './state.ts';
 
 export function driveFor(s:Ship,o:Order){
@@ -71,7 +71,7 @@ export function computer(s:State,side:Side,skill:Skill):Orders{
   return orders;
 }
 interface Hit {from:string;to:string;amount:number;arc:number;label:string;mount?:number;impactFrom?:Event['impactFrom']}
-export function resolve(initial:State,left:Orders,right:Orders,rules=2):{state:State;replay:Replay}{
+export function resolve(initial:State,left:Orders,right:Orders,rules=currentReplayRules):{state:State;replay:Replay}{
   if(initial.result||!validOrders(initial,0,left)||!validOrders(initial,1,right))throw Error('Turn orders are invalid or already resolved.');
   const s=clone(initial),orders={...left,...right},events:Event[]=[],frames:Frame[]=[];
   const plans=new Map(active(s).map(h=>[h.id,driveFor(h,orders[h.id])]));
@@ -210,7 +210,7 @@ export function resolve(initial:State,left:Orders,right:Orders,rules=2):{state:S
     }
     frame(t);
   }
-  adjudicate(s,s.turn);s.turn++;
+  adjudicate(s,s.turn,rules);s.turn++;
   return {state:s,replay:{rules,turn:initial.turn,checksum:stateHash(s),frames,events}};
 }
 export function frameAt(r:Replay,t:number):Frame{

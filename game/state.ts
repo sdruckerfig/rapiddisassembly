@@ -20,6 +20,7 @@ export interface Pose {systems?:{charges:number[];shields:number[];limits:number
 export interface Frame {t:number;ships:Pose[];contacts:Pick<Contact,'x'|'y'|'kind'|'id'>[]}
 export interface Event {t:number;kind:'hit'|'miss'|'launch'|'intercept'|'capture'|'withdraw'|'system'|'destroy'|'board';from:string;to:string;text:string;arc?:number;mount?:number;weapon?:Weapon;impactFrom?:{x:number;y:number}}
 export interface Replay {rules?:number;turn:number;checksum:string;frames:Frame[];events:Event[];captain?:CaptainTurn}
+export const currentReplayRules=3;
 export const nextRandom=(s:State)=>((s.rng=(Math.imul(s.rng,1664525)+1013904223)>>>0)/4294967296);
 export const active=(s:State,side?:Side)=>s.ships.filter(x=>x.status==='active'&&(side===undefined||x.side===side));
 export const distance=(a:{x:number;y:number},b:{x:number;y:number})=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -113,16 +114,26 @@ export function scorecard(s:State){
   }
   return rows;
 }
-export function scores(s:State):[number,number]{
+export function scores(s:State,rules=currentReplayRules):[number,number]{
   const points:[number,number]=[0,0];
   for(const row of scorecard(s))points[row.side]+=row.value;
-  return [Math.round(points[0]),Math.round(points[1])];
+  return rules<3?[Math.round(points[0]),Math.round(points[1])]:points;
 }
-export function adjudicate(s:State,turn:number){
+const emptyField='One fleet has left the field.',expiredClock='The mission clock has expired.';
+function scoredResult(s:State,reason:string,rules=currentReplayRules):NonNullable<State['result']>{
+  const score=scores(s,rules);
+  return {score,winner:score[0]===score[1]?null:score[0]>score[1]?0:1,reason};
+}
+export function adjudicate(s:State,turn:number,rules=currentReplayRules){
   const limit=mission(s.id).limit,empty=[0,1].some(i=>!active(s,i as Side).length);
   if(!empty&&!(limit&&turn>=limit))return;
-  const score=scores(s);
-  s.result={score,winner:score[0]===score[1]?null:score[0]>score[1]?0:1,reason:empty?'One fleet has left the field.':'The mission clock has expired.'};
+  s.result=scoredResult(s,empty?emptyField:expiredClock,rules);
+}
+export function reportedResult(s:State):State['result']{
+  const result=s.result;
+  // Re-score old flight records for the report while preserving their original checksums.
+  if(result&&(result.reason===emptyField||result.reason===expiredClock))return scoredResult(s,result.reason);
+  return result;
 }
 
 export function warpRequired(s:State,h:Ship){

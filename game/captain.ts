@@ -30,7 +30,8 @@ export interface CaptainTurn {
 }
 export type LoggedHail=NonNullable<CaptainTurn['radio']>&{turn:number};
 export function recordedHail(replay:Replay|null|undefined):LoggedHail|undefined {
-  if(replay?.captain?.radio)return {...replay.captain.radio,turn:replay.turn};
+  const radio=replay?.captain?.radio;
+  if(replay&&radio)return {...radio,text:cleanTransmission(radio.text)??radio.text,turn:replay.turn};
 }
 export interface SealedTurn {turn:number;checksum:string;orders:[Orders,Orders];captain:CaptainTurn}
 export interface Candidate {id:PlanId;orders:Orders;brief:string;weight:number}
@@ -46,16 +47,24 @@ const objectives:Record<State['id'],string>={
   dogfight:'Preserve fleet value and outscore the rival squadron.',
   surprise:'Command the ambushing robot fleet and outscore the player.'
 };
-export function cleanTransmission(value:unknown):string|undefined {
+function radioLiteral(value:unknown):string|undefined {
   if(typeof value!=='string'||value.length>220||/[<>\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(value))return;
   const text=value.trim().replace(/\s+/g,' ');
+  return text.length>=3?text:undefined;
+}
+export function cleanTransmission(value:unknown):string|undefined {
+  let text=radioLiteral(value);
+  if(!text)return;
+  if(/^"[^"]*"$|^“[^“”]*”$/u.test(text))text=text.slice(1,-1).trim();
+  else if((text.endsWith('"')&&(text.match(/"/g)?.length??0)%2===1)||
+    (text.endsWith('”')&&(text.match(/”/g)?.length??0)>(text.match(/“/g)?.length??0)))text=text.slice(0,-1).trimEnd();
   return text.length>=3?text:undefined;
 }
 export function validCaptainTurn(value:unknown,start:State):value is CaptainTurn {
   const v=value as CaptainTurn|null;
   return !!v&&['chrome','reserve'].includes(v.source)&&typeof v.plan==='string'&&Object.hasOwn(doctrines,v.plan)&&efforts.includes(v.effort)
     &&['cadet','captain','admiral'].includes(v.skill)&&(v.radio===undefined||!!v.radio&&typeof v.radio.text==='string'
-      &&cleanTransmission(v.radio.text)===v.radio.text&&active(start,1).some(h=>h.id===v.radio!.from));
+      &&radioLiteral(v.radio.text)===v.radio.text&&active(start,1).some(h=>h.id===v.radio!.from));
 }
 export function validSealedTurn(p:SealedTurn,state:State){
   return !!p&&!state.result&&p.turn===state.turn&&p.checksum===stateHash(state)

@@ -12,6 +12,10 @@ export const weapons = {
   buster:{label:'Buster launcher',description:'Locks on for a heavy strike.',range:12000,power:12,charge:3,damage:90,volume:8}
 } as const;
 export type Weapon = keyof typeof weapons;
+export function bankChargePercent(type:Weapon,units:number){
+  const weapon=weapons[type];
+  return Math.min(100,Math.round(100*units/(weapon.power*weapon.charge)));
+}
 export type Side=0|1;
 export const modules = {
   crew:{label:'Crew quarters',cost:1,description:'Extra crew improve gunnery aim.'},

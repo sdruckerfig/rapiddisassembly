@@ -11,7 +11,7 @@ import {listen} from './microphone.ts';
 import {duckMusic} from './audio.ts';
 import {readSetting,setSetting} from './session.ts';
 import {speakRadio} from './crew-audio.ts';
-import {recordedHail} from '../game/captain.ts';
+import {cleanTransmission,recordedHail} from '../game/captain.ts';
 import type {LoggedHail} from '../game/captain.ts';
 
 interface Props {state:State;side:Side;ship:Ship;orders:Orders;disabled:boolean;soundOn:boolean;replay:Replay|null;lastHail?:LoggedHail;apply:(orders:Orders,ship:string)=>void;commit:()=>void}
@@ -44,7 +44,7 @@ export function BridgeConsole(props:Props){
     try{
       if(station==='comms'){
         const radio=p.lastHail??recordedHail(p.replay);
-        const reply=radio?'Last hail from '+radio.from+', turn '+radio.turn+'. “'+radio.text+'”':'Communications online. No rival transmissions logged.';
+        const reply=radio?'Last hail from '+radio.from+', turn '+radio.turn+'. “'+(cleanTransmission(radio.text)??radio.text)+'”':'Communications online. No rival transmissions logged.';
         line('Bridge',reply,'comms');
         if(readEnabled.current&&latest.current.soundOn)playback.current=speakRadio(reply,error=>{if(live.current)setVoiceError(error??'');},undefined,'comms');
         return;
@@ -71,7 +71,7 @@ export function BridgeConsole(props:Props){
       }
       if(station==='weapons'&&/^(?:(?:weapons?|banks?|phasers?)\s+(?:status|report|readiness)\b|(?:report|show|give me)\b.*\b(?:weapons?|banks?|phasers?)\b|(?:which|are|what)\b.*\bready\b)/.test(q)&&!/\b(last|shot|miss)\b/.test(q)){
         const subject=active(p.state,p.side).find(h=>q.includes(h.fit.name.toLowerCase())||q.includes(h.id.toLowerCase()))??p.ship;
-        respond(weaponsReport(subject));return;
+        respond(weaponsReport(subject,p.orders[subject.id]));return;
       }
       if(/\b(status|damage report|how.*(hull|damaged)|report damage)\b/.test(q)){
         const subject=active(p.state,p.side).find(h=>q.includes(h.fit.name.toLowerCase())||q.includes(h.id.toLowerCase()))??p.ship;

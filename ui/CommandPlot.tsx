@@ -1,5 +1,5 @@
 import {useMemo} from 'preact/hooks';
-import {coastTrack,encounterForecast,sector} from '../game/combat.ts';
+import {coastTrack,driveFor,encounterForecast,sector} from '../game/combat.ts';
 import {distance,direction} from '../game/state.ts';
 import {weapons} from '../game/catalog.ts';
 import type {Order,Ship,State} from '../game/state.ts';
@@ -12,8 +12,17 @@ export function CommandPlot({state,ship,target,order,mountIndex,second,setSecond
   const range=distance(pose,contact),facing=sector(pose.a,direction(pose,contact));
   const mount=ship.fit.mounts[mountIndex];
   const mountMask=mount?.type==='plasma'?255:mount?.mask??0;
-  const marks=[{time:0,label:'Turn start'},{time:order.start,label:'Ignition'},{time:order.start+order.duration,label:'Cutoff'}];
-  if(order.next)marks.push({time:order.next.start,label:'Second maneuver'},{time:order.next.start+order.next.duration,label:'Second cutoff'});
+  const marks=[{time:0,label:'Turn start'}];
+  const powered=ship.fuel>0&&driveFor(ship,order).thrust>0;
+  if(powered&&order.throttle>0&&order.duration>0){
+    marks.push({time:order.start,label:'Ignition'},{time:order.start+order.duration,label:'Cutoff'});
+  }
+  if(order.next){
+    marks.push({time:order.next.start,label:'Second maneuver'});
+    if(powered&&order.next.throttle>0&&order.next.duration>0){
+      marks.push({time:order.next.start+order.next.duration,label:'Second cutoff'});
+    }
+  }
   for(const [i] of ship.fit.mounts.entries()){
     if(order.mount>=0&&order.mount!==i)continue;
     const fire=order.banks?.[i]??order;

@@ -22,9 +22,16 @@ function smooth(from:number,to:number,value:number){
   return u*u*(3-2*u);
 }
 
+export function replayEventSubject(event:Event){
+  switch(event.kind){
+    case 'hit': case 'destroy': case 'system': case 'board': case 'capture': return event.to;
+    default: return event.from;
+  }
+}
+
 export function selectShot(frame:Frame,ship:string,selected?:Event,target?:string){
   const visible=frame.ships.filter(h=>h.status!=='away');
-  const preferred=selected?.kind==='hit'||selected?.kind==='destroy'?selected.to:selected?.from;
+  const preferred=selected&&replayEventSubject(selected);
   const subject=visible.find(h=>h.id===preferred)??visible.find(h=>h.id===ship)??visible[0]??frame.ships[0];
   const counterpart=selected?.from===subject.id?selected.to:selected?.from;
   const other=visible.find(h=>h.id!==subject.id&&h.id===counterpart)??visible.find(h=>h.id===target&&h.id!==subject.id)??visible.find(h=>h.side!==subject.side);

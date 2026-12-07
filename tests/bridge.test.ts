@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {applyInstructions,directInstruction} from '../game/bridge.ts';
+import {applyInstructions,directInstruction,weaponsReport} from '../game/bridge.ts';
 import {armedCharges,coastTrack,frameAt,encounterForecast,resolve} from '../game/combat.ts';
 import {createGame,defaultOrders,defaults,power,shieldLimit,validOrders} from '../game/state.ts';
 import {unpackFlight} from '../game/archive.ts';
@@ -68,6 +68,8 @@ test('camera follows a selected event when several ships fire simultaneously',()
   const s=createGame(defaults()),out=resolve(s,defaultOrders(s,0),defaultOrders(s,1)),frame=out.replay.frames[36];
   const hit=out.replay.events.find(e=>e.kind==='hit')!;assert.ok(hit);
   const shot=selectShot(frame,'K1',hit);assert.equal(shot.subject,hit.to);assert.equal(shot.event,hit);
+  assert.equal(selectShot(frame,'K1',{...hit,kind:'system'}).subject,hit.to);
+  assert.equal(selectShot(frame,'K1',{...hit,kind:'miss'}).subject,hit.from);
 });
 
 test('a replay keeps a continuous camera path through salvoes and seeks',()=>{
@@ -102,6 +104,10 @@ test('gun readiness in the bridge matches the first frame of the resolved turn',
   const shown=armedCharges(h,orders.K1);
   const resolved=resolve(s,orders,defaultOrders(s,1)).replay.frames[0].ships.find(x=>x.id===h.id)!;
   assert.deepEqual(shown,resolved.systems!.charges);
+  assert.match(weaponsReport(h,orders.K1),/Bank A, Phaser, ready\. Bank B, Photon bank, ready/);
+  assert.match(weaponsReport(h,{...orders.K1,guns:0}),/Bank A, Phaser, 0 percent charged/);
+  assert.match(weaponsReport(h,{...orders.K1,mount:1}),/Bank A, Phaser, 0 percent charged\. Bank B, Photon bank, ready/);
+  assert.match(weaponsReport(h),/Bank A, Phaser, 0 percent charged/);
   assert.deepEqual(h.charges,before);
 });
 

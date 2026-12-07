@@ -4,7 +4,7 @@ import {unpackFlight} from '../game/archive.ts';
 import type {FlightRecord} from '../game/archive.ts';
 import {officerReview} from '../game/after-action.ts';
 import {radioQuery} from '../game/bridge.ts';
-import {budgets,captainPrompt,classicSettings,efforts,fleetCandidates} from '../game/captain.ts';
+import {budgets,captainPrompt,classicSettings,cleanTransmission,efforts,fleetCandidates,recordedHail} from '../game/captain.ts';
 import type {CaptainSettings,SealedTurn} from '../game/captain.ts';
 import {scenarios} from '../game/catalog.ts';
 import {resolve} from '../game/combat.ts';
@@ -146,4 +146,17 @@ test('sealed and completed radio turns round-trip exactly without a model; the o
   assert.throws(()=>unpackFlight({...raw,checkpoint:{...raw.checkpoint,pending:{...pending,checksum:'stale'}}}),/sealed/);
   const altered=structuredClone(finished);altered.turns[0].replay.captain!.radio!.from='K1';
   assert.throws(()=>unpackFlight(altered),/captain recording/);
+  const quoted=structuredClone(finished);
+  quoted.turns[0].replay.captain!.radio!.text='My grandma flies better. "';
+  const saved=unpackFlight(quoted).turns[0].replay;
+  assert.equal(recordedHail(saved)?.text,'My grandma flies better.');
+  assert.equal(saved.captain!.radio!.text,quoted.turns[0].replay.captain!.radio!.text);
+});
+
+test('radio dialogue sheds stray quotes and preserves quoted words inside a hail',()=>{
+  assert.equal(cleanTransmission('My grandma flies better. "'),'My grandma flies better.');
+  assert.equal(cleanTransmission('“Nice paint.”'),'Nice paint.');
+  assert.equal(cleanTransmission('You call that "flying"'),'You call that "flying"');
+  assert.equal(cleanTransmission('They called it “art”'),'They called it “art”');
+  assert.equal(cleanTransmission('"<script>"'),undefined);
 });

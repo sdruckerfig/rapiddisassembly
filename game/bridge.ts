@@ -1,6 +1,7 @@
 import {courseCoordinates,plotCourse} from './course.ts';
-import {clone,weapons} from './catalog.ts';
+import {bankChargePercent,clone,weapons} from './catalog.ts';
 import type {Side} from './catalog.ts';
+import {armedCharges} from './combat.ts';
 import {active,direction,fundedPower,power,validOrders} from './state.ts';
 import type {Order,Orders,Ship,State} from './state.ts';
 
@@ -19,13 +20,14 @@ export function orderStation(input:string,actions:Instruction[]=[]):ReadbackStat
   if(/\b(navigator|navigation|helm|heading|course|retrograde|coast|burn|throttle|how far|distance to|range)\b/i.test(input))return 'navigator';
   return 'bridge';
 }
-export function weaponsReport(ship:Ship){
+export function weaponsReport(ship:Ship,order?:Order){
+  const charges=order?armedCharges(ship,order):ship.charges;
   const banks=ship.fit.mounts.map((m,i)=>{
-    const weapon=weapons[m.type],stored=ship.charges[i]??0;
-    const percent=Math.min(100,Math.round(100*stored/(weapon.power*weapon.charge)));
-    return 'Bank '+String.fromCharCode(65+i)+', '+weapon.label+', '+(percent===100?'ready':percent+' percent charged');
+    const percent=bankChargePercent(m.type,charges[i]??0);
+    return 'Bank '+String.fromCharCode(65+i)+', '+weapons[m.type].label+', '+(percent===100?'ready':percent+' percent charged');
   });
-  return ship.fit.name+'. '+(banks.length?banks.join('. ')+'.':'No weapon banks installed.');
+  const heading=order&&banks.length?ship.fit.name+' weapons forecast. ':ship.fit.name+'. ';
+  return heading+(banks.length?banks.join('. ')+'.':'No weapon banks installed.');
 }
 const spoken:Record<string,string>={zero:'0',one:'1',two:'2',three:'3',four:'4',five:'5',six:'6',seven:'7',eight:'8',nine:'9',ten:'10',eleven:'11',twelve:'12',thirteen:'13',fourteen:'14',fifteen:'15',sixteen:'16',half:'50',full:'100'};
 export function normalizeWords(s:string){return s.toLowerCase().replace(/\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|half|full)\b/g,m=>spoken[m]).replace(/per cent/g,'percent').trim();}

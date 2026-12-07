@@ -1,7 +1,7 @@
 import {scenarios,validBlueprint} from './catalog.ts';
 import {resolve} from './combat.ts';
 import {stateHash} from './record.ts';
-import {contactKinds,createGame,scores,validOrders} from './state.ts';
+import {contactKinds,createGame,currentReplayRules,scores,validOrders} from './state.ts';
 import type {Config,Orders,Replay,State} from './state.ts';
 import {validCaptainTurn,validSealedTurn,validSettings} from './captain.ts';
 import type {CaptainSettings,SealedTurn} from './captain.ts';
@@ -37,7 +37,7 @@ export function unpackFlight(value:unknown):FlightRecord{
     const pair=version===1?entry as unknown as [Orders,Orders]:entry?.orders;
     if(!Array.isArray(pair)||pair.length!==2)throw Error('Invalid recorded orders.');
     const rules=version===1?1:entry.replay?.rules??1;
-    if(rules!==1&&rules!==2)throw Error('This record needs a newer version of Rapid Disassembly: Space Fleet Tactics.');
+    if(!Number.isInteger(rules)||rules<1||rules>currentReplayRules)throw Error('This record needs a newer version of Rapid Disassembly: Space Fleet Tactics.');
     const out=resolve(state,pair[0],pair[1],rules);
     if(version===2&&!validReplay(entry.replay,out.state,state.turn))throw Error('Invalid replay for turn '+state.turn+'.');
     if(version===2&&entry.replay.captain!==undefined&&(!soloCaptain||!validCaptainTurn(entry.replay.captain,state)))throw Error('Invalid captain recording for turn '+state.turn+'.');
@@ -47,7 +47,15 @@ export function unpackFlight(value:unknown):FlightRecord{
   if(version===2){
     const c=x.checkpoint;
     const end=c?.state?.result;
-    if(!state.result&&end?.reason==='Commander conceded.'&&(end.winner===0||end.winner===1))state.result={reason:end.reason,winner:end.winner,score:scores(state)};
+    if(!state.result&&end?.reason==='Commander conceded.'&&(end.winner===0||end.winner===1)){
+      let score=scores(state);
+      // A concession has no replay of its own. Older clients stored whole points here.
+      if((turns.at(-1)?.replay.rules??1)<3){
+        const legacy=scores(state,2);
+        if(end.score?.[0]===legacy[0]&&end.score?.[1]===legacy[1])score=legacy;
+      }
+      state.result={reason:end.reason,winner:end.winner,score};
+    }
     if(!c||!c.state||stateHash(c.state)!==stateHash(state)||![0,1].includes(c.side)||typeof c.hidden!=='boolean'
       ||(c.side===1?(x.mode!=='local'||!validOrders(state,0,c.first)):c.first!==null)
       ||(c.drafts!==null&&!validOrders(state,c.side,c.drafts)))throw Error('The saved command checkpoint is inconsistent.');

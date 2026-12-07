@@ -1,6 +1,6 @@
 import {photoProfile} from '../game/photo-hull.ts';
 import type {PhotoHull} from '../game/photo-hull.ts';
-import {weapons} from '../game/catalog.ts';
+import {bankChargePercent,weapons} from '../game/catalog.ts';
 import profiles from './hull-profiles.json' with {type:'json'};
 import type {Mount,Side} from '../game/catalog.ts';
 import {shieldLimit} from '../game/state.ts';
@@ -23,7 +23,7 @@ export function firingSectors(mount:Mount){
 }
 export function bankReport(mount:Mount,index:number,charge:number|undefined){
   const w=weapons[mount.type],sectors=firingSectors(mount),letter=String.fromCharCode(65+index);
-  const ready=charge===undefined?'Charge unavailable':Math.min(100,Math.round(100*charge/(w.power*w.charge)))+'% charged';
+  const ready=charge===undefined?'Charge unavailable':bankChargePercent(mount.type,charge)+'% charged';
   return {name:'Mount '+letter+' · '+w.label,letter,sectors,summary:ready+' · '+(sectors.length===8?'360° coverage':'Sectors '+sectors.map(i=>i+1).join(', '))};
 }
 export interface Reading {name:string;value:string;level:'nominal'|'damaged'|'critical'|'unknown';history:Event[]}
