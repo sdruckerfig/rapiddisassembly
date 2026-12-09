@@ -1,7 +1,7 @@
 import {budgets} from '../game/captain.ts';
 import type {CaptainSettings,Effort} from '../game/captain.ts';
 import type {Skill} from '../game/state.ts';
-import type {ModelStatus} from './chrome-captain.ts';
+import type {ModelStatus} from './chrome-model.ts';
 import {Field} from './shared.tsx';
 
 interface Props {

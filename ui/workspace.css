@@ -409,6 +409,7 @@ dialog:has(.ship-references) { width:min(780px,calc(100% - 26px)); }
 .rival-radio blockquote { margin:.3rem 0; overflow-wrap:anywhere; }
 .captain-credit { margin:.35rem 0; }
 .comms-footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.25rem .75rem; }
+.bridge-model-status { display:flex; flex-wrap:wrap; align-items:center; gap:.25rem .5rem; margin-top:.3rem; color:var(--muted); }
 .radio-log { border-block:1px solid var(--line); padding:.6rem 0; }
 .radio-log summary { cursor:pointer; font-weight:650; }
 .radio-log p { margin:.1rem 0 .5rem; overflow-wrap:anywhere; }

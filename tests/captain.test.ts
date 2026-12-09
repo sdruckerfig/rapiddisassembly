@@ -11,7 +11,7 @@ import {resolve} from '../game/combat.ts';
 import {stateHash} from '../game/record.ts';
 import {createGame,defaultOrders,defaults,validOrders} from '../game/state.ts';
 import {ChromeCaptain} from '../ui/chrome-captain.ts';
-import type {LanguageModelAPI} from '../ui/chrome-captain.ts';
+import type {LanguageModelAPI} from '../ui/chrome-model.ts';
 
 const settings:CaptainSettings={...classicSettings,enabled:true};
 type Session=Awaited<ReturnType<LanguageModelAPI['create']>>;
@@ -19,7 +19,7 @@ function fakeModel(reply='{"plan":"press","transmission":"Nice paint. Shame abou
   const calls={create:0,clones:0,destroyed:0,baseDestroyed:0,prompt:'',schema:{} as Record<string,unknown>};
   const session:Session={
     async clone(){calls.clones++;return {...session,destroy(){calls.destroyed++;}};},
-    async prompt(input,options){calls.prompt=input;calls.schema=options.responseConstraint as Record<string,unknown>;return reply;},
+    async prompt(input,options){assert.equal(typeof input,'string');calls.prompt=String(input);calls.schema=options.responseConstraint as Record<string,unknown>;return reply;},
     destroy(){calls.baseDestroyed++;}
   };
   const api:LanguageModelAPI={

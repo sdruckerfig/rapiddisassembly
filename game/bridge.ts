@@ -99,11 +99,14 @@ export function applyInstructions(state:State,side:Side,current:Orders,context:C
   return {orders,context:{ship:focus,last,previousInstruction},reply:readback.join('. ')+'.'};
 }
 export function bridgeStatus(h:Ship){return h.fit.name+' hull '+Math.ceil(100*h.hp/h.maxHp)+'%, drive '+Math.round(h.driveHealth*100)+'%, reactor '+power(h)+' power units. Propellant '+Math.round(h.fuel).toLocaleString()+' kilograms.';}
+export function bridgeClauses(text:string){
+  return text.replace(/\b(hundred|thousand) and (?=\w)/gi,'$1 ').split(/\s*(?:,?\s+and then\s+|,?\s+then\s+|\s+and\s+|;\s*)/i);
+}
 /** Exact bridge phrases bypass the optional free-form interpreter. Unknown clauses stay intact for clarification. */
 export function directInstruction(raw:string,context:Context):Instruction[]|null{
-  const q=normalizeWords(raw).replace(/\b(hundred|thousand) and (?=\w)/g,'$1 ').replace(/[.!?]+$/,'').replace(/^(please |computer[, ]+|bridge[, ]+)/,'');
-  const clauses=q.split(/\s*(?:,?\s+and then\s+|,?\s+then\s+|\s+and\s+|;\s*)/);
+  const clauses=bridgeClauses(normalizeWords(raw).replace(/[.!?]+$/,'').replace(/^(please |computer[, ]+|bridge[, ]+)/,''));
   if(clauses.length>1){const instructions=clauses.map(c=>directInstruction(c,context));return instructions.every(Boolean)?instructions.flat() as Instruction[]:null;}
+  const q=clauses[0];
   const course=q.match(/^(?:set|plot|lay in)(?: (?:a|the))? course(?: to| for)?\s+(.+)$/);
   if(course)return [{action:'course',...courseCoordinates(course[1])}];
   const approach=q.match(/^(?:bring|take|move) (.+?) (?:closer to|toward|towards) (.+?)(?: but (?:hold (?:our |your )?fire|do not fire|don't fire))?$/);

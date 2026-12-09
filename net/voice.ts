@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {readbackRequest} from './readback.ts';
-import {verbs} from '../game/bridge.ts';
+import {bridgeInstructions,bridgeSchema} from '../game/bridge-language.ts';
 
 const run=promisify(execFile),dir=process.env.VOICE_MODEL_DIR??fileURLToPath(new URL('../.data/voice/',import.meta.url));
 const speech=path.join(dir,'ggml-base.en-q5_1.bin'),language=path.join(dir,'qwen2.5-1.5b-instruct-q4_k_m.gguf');
@@ -18,14 +18,6 @@ async function binary(name:string){
   }
 }
 const whisper=binary('whisper-cli'),llama=binary('llama-completion');
-const schema={type:'object',properties:{orders:{type:'array',maxItems:12,items:{type:'object',properties:{
-  action:{enum:verbs},x:{type:'number'},y:{type:'number'},ship:{type:'string'},target:{type:'string'},at:{type:'number'},value:{type:'number'},mount:{type:'string'}
-},required:['action'],additionalProperties:false}},question:{type:'string'}},required:['orders'],additionalProperties:false};
-const instructions=`Translate a command in a fictional turn-based space board game to JSON orders. Current selected ship is implicit. Resolve names to listed ship IDs. ship="fleet" applies to all friendly ships. Omit unneeded fields. Use question with an empty orders array if unclear, an unsupported request, or ambiguous. Never invent contacts or commit a turn. A turn is 16 seconds. For negative instructions respect negation. "Don't fire" = hold. action burn value = duration in seconds and at = start time; throttle value = percent. face/target/retrograde target = contact ID. heading value = degrees. course x and y = absolute tactical coordinates in meters. Only emit course when both axes were given. fire at = firing second (1..16), mount = letter or weapon type, target = hostile ID. focus value = shield sector (1..8). shields/weapons/engines value = number of power units. Only emit actions that the player requested. For "close on" or "get closer" face the contact and burn for 4 seconds. Defensive posture may reinforce the exposed sector or increase shield power. Report uncertainty by asking one specific question. Interpret short corrections in the context of the prior conversation.
-Example: "Set course to 112 by 23" -> {"orders":[{"action":"course","x":112,"y":23}]}
-Example: "Turn toward Vesper and burn for four seconds at half throttle" -> {"orders":[{"action":"face","target":"R1"},{"action":"throttle","value":50},{"action":"burn","value":4}]}
-Example: "Keep drifting and hold your fire" -> {"orders":[{"action":"coast"},{"action":"hold"}]}
-Example: "How about that other one?" -> {"orders":[],"question":"Which ship do you mean?"}`;
 async function input(req:IncomingMessage,limit:number){
   const chunks:Buffer[]=[];let size=0;
   for await(const chunk of req){size+=chunk.length;if(size>limit)throw Error('Request is too large.');chunks.push(Buffer.from(chunk));}
@@ -56,9 +48,9 @@ export async function voiceRequest(req:IncomingMessage,res:ServerResponse,route:
     }
     const context=JSON.parse(bytes.toString());
     if(typeof context.utterance!=='string'||context.utterance.length>550||!context.utterance.trim())throw Error('Give a short bridge command.');
-    const prompt='<|im_start|>system\n'+instructions+'<|im_end|>\n<|im_start|>user\n'+JSON.stringify(context).replace(/[<>|]/g,' ')+'<|im_end|>\n<|im_start|>assistant\n';
+    const prompt='<|im_start|>system\n'+bridgeInstructions+'<|im_end|>\n<|im_start|>user\n'+JSON.stringify(context).replace(/[<>|]/g,' ')+'<|im_end|>\n<|im_start|>assistant\n';
     const file=path.join(tmp,'command.txt');await writeFile(file,prompt);
-    const {stdout}=await run(languageBin!,['-m',language,'-f',file,'--no-conversation','--no-display-prompt','--no-warmup','--temp','0','-c','3072','-n','340','-t','4','--json-schema',JSON.stringify(schema)],{timeout:45000,maxBuffer:256000});
+    const {stdout}=await run(languageBin!,['-m',language,'-f',file,'--no-conversation','--no-display-prompt','--no-warmup','--temp','0','-c','3072','-n','340','-t','4','--json-schema',JSON.stringify(bridgeSchema)],{timeout:45000,maxBuffer:256000});
     const start=stdout.indexOf('{'),end=stdout.lastIndexOf('}');if(start<0||end<start)throw Error('Try naming the ship and the requested maneuver.');
     const result=JSON.parse(stdout.slice(start,end+1));json(200,result);
   }catch(err){const message=err instanceof Error?err.message:'Bridge request failed.';
