@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {applyInstructions,directInstruction} from '../game/bridge.ts';
 import {bridgeSchema,readBridgeReply} from '../game/bridge-language.ts';
 import {createGame,defaultOrders,defaults} from '../game/state.ts';
+import {bridgeBriefing} from '../game/bridge-crew.ts';
 import {ChromeBridge,directiveContext,exactChromeDirective} from '../ui/chrome-bridge.ts';
 import type {LanguageModelAPI} from '../ui/chrome-model.ts';
 
@@ -20,6 +21,19 @@ function modelForBridge(audio:boolean,reply:(input:Parameters<Session['prompt']>
   };
   return {bridge:new ChromeBridge(api,()=>{}),counts:()=>({starts,closed})};
 }
+
+test('an officer conversation carries its history and exposes only a spoken reply',async()=>{
+  const state=createGame(defaults()),orders=defaultOrders(state,0),original=structuredClone(orders);
+  const facts=bridgeBriefing(state,0,state.ships[0],orders);
+  const {bridge}=modelForBridge(false,(input,schema)=>{
+    assert.match(String(input),/Engineer aboard Kestrel/);assert.match(String(input),/We were discussing reactor output/);
+    assert.deepEqual(Object.keys((schema as {properties:object}).properties),['reply']);
+    return '{"reply":"All power is accounted for, Captain.","orders":[{"action":"coast"}]}';
+  });
+  await bridge.inspect();bridge.prepare(true);
+  const answer=await bridge.converse('power',facts,'How much is left?',[{who:'You',text:'We were discussing reactor output.'}],new AbortController().signal);
+  assert.equal(answer,'All power is accounted for, Captain.');assert.deepEqual(orders,original);bridge.release();
+});
 
 test('local speech is transcribed separately and free-form directives stage one validated draft',async()=>{
   const state=createGame(defaults('dogfight')),orders=defaultOrders(state,0),saved=structuredClone(orders);

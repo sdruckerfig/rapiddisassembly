@@ -48,8 +48,14 @@ test('private WebSocket match survives restart with sealed orders, reconnects, d
     bb.send({type:'past',turn:1});assert.equal((await bb.take('past')).replay.checksum,end.replay!.checksum);
     aa.send({type:'chat',body:'Ready for next turn'});assert.equal((await bb.take('view',m=>m.view.chat.length>0)).view.chat[0].body,'Ready for next turn');
     const outsider=await newClient();outsider.send({type:'join',room:seat.room,fleet:[]});await outsider.take('error');
+    bb.send({type:'practice',turn:1});await bb.take('error');
     bb.send({type:'concede'});assert.equal((await aa.take('view',m=>!!m.view.state.result)).view.state.result?.winner,0);
     await bb.take('view',m=>!!m.view.state.result);
+    bb.send({type:'practice',turn:1});const practice=(await bb.take('practice')).start;
+    assert.deepEqual(Object.keys(practice.orders),['R1']);assert.deepEqual(practice.state.ships[0].fit.mounts,[]);
+    bb.send({type:'simulatePractice',turn:1,orders:practice.orders});
+    const branch=(await bb.take('practiceResult')).replay;
+    assert.equal(branch.checksum,end.replay!.checksum);assert.equal(branch.frames[0].ships[0].systems,undefined);
     const refit=standard(3,5,'Second Light');aa.send({type:'rematch',room:seat.room,ready:true,refits:{K1:refit}});
     const offered=(await bb.take('view',m=>!!m.view.rematch?.[0])).view;assert.ok(offered.state.result);assert.equal(offered.room,seat.room);
     bb.send({type:'rematch',room:seat.room,ready:true});const recreated=(await aa.take('seat',m=>m.seat.room!==seat.room)).seat;

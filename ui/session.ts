@@ -1,3 +1,5 @@
+import type {RecordedTurn} from '../game/archive.ts';
+import type {PracticeStart} from '../game/practice.ts';
 import type {Config,Orders,Replay,State} from '../game/state.ts';
 import type {Side} from '../game/catalog.ts';
 import type {CaptainSettings,LoggedHail,SealedTurn} from '../game/captain.ts';
@@ -59,9 +61,10 @@ export async function saveMatch(match:LocalMatch,turn?:{orders:[Orders,Orders];r
     tx.onabort=()=>no(stale?new StaleMatch():tx.error);
   });
 }
-export async function history(key:string,turn:number):Promise<Replay|undefined>{
-  const db=await database();return new Promise((yes,no)=>{const q=db.transaction('turns').objectStore('turns').get(key+'-'+turn);q.onsuccess=()=>yes(q.result?.replay);q.onerror=()=>no(q.error);});
+export async function recordedTurn(key:string,turn:number):Promise<RecordedTurn|undefined>{
+  const db=await database();return new Promise((yes,no)=>{const q=db.transaction('turns').objectStore('turns').get(key+'-'+turn);q.onsuccess=()=>yes(q.result);q.onerror=()=>no(q.error);});
 }
+export async function history(key:string,turn:number){return (await recordedTurn(key,turn))?.replay;}
 export function readSetting<T>(k:string,def:T):T{try{return JSON.parse(localStorage.getItem('cosmic.'+k)??'null')??def;}catch{return def;}}
 export function setSetting<T>(k:string,v:T){try{localStorage.setItem('cosmic.'+k,JSON.stringify(v));}catch{/* A full browser store still permits a session in memory. */}}
 export class Link{
@@ -86,6 +89,15 @@ export class Link{
     ws.onerror=()=>this.onStatus('Could not reach the match server.');
   }
   readTurn(turn:number):Promise<Replay>{
+    return this.recorderRequest({type:'past',turn},msg=>msg.type==='past'&&msg.replay.turn===turn?msg.replay:undefined);
+  }
+  practiceTurn(turn:number):Promise<PracticeStart>{
+    return this.recorderRequest({type:'practice',turn},msg=>msg.type==='practice'&&msg.start.state.turn===turn?msg.start:undefined);
+  }
+  simulatePractice(turn:number,orders:Orders):Promise<Replay>{
+    return this.recorderRequest({type:'simulatePractice',turn,orders},msg=>msg.type==='practiceResult'&&msg.replay.turn===turn?msg.replay:undefined);
+  }
+  private recorderRequest<T>(request:Request,pick:(msg:Response)=>T|undefined):Promise<T>{
     const ws=this.socket,room=this.seat?.room;
     if(!ws||ws.readyState!==WebSocket.OPEN||!room)return Promise.reject(Error('Reconnect to load the flight recorder.'));
     return new Promise((resolve,reject)=>{
@@ -96,11 +108,11 @@ export class Link{
         const msg:Response=JSON.parse(e.data);
         if(this.seat?.room!==room){closed();return;}
         if(msg.type==='error'){fail(msg.message);return;}
-        if(msg.type==='past'&&msg.replay.turn===turn){cleanup();resolve(msg.replay);}
+        const result=pick(msg);if(result!==undefined){cleanup();resolve(result);}
       };
       const timer=setTimeout(()=>fail('The flight recorder timed out.'),10000);
       ws.addEventListener('message',receive);ws.addEventListener('close',closed);
-      this.send({type:'past',turn});
+      this.send(request);
     });
   }
   send(msg:Request){if(this.socket?.readyState===WebSocket.OPEN)this.socket.send(JSON.stringify(this.seat?{...msg,scope:this.seat.room}:msg));else this.onStatus('Reconnecting. Submit again after the room is restored.');}
@@ -108,9 +120,7 @@ export class Link{
 }
 export function savedSeat():Seat|null{try{return JSON.parse(sessionStorage.getItem('cosmic.seat')??'null');}catch{return null;}}
 export {cue as sound} from './audio.ts';
-export async function recordedOrders(key:string,turn:number):Promise<[Orders,Orders]|undefined>{
-  const db=await database();return new Promise((yes,no)=>{const q=db.transaction('turns').objectStore('turns').get(key+'-'+turn);q.onsuccess=()=>yes(q.result?.orders);q.onerror=()=>no(q.error);});
-}
+export async function recordedOrders(key:string,turn:number){return (await recordedTurn(key,turn))?.orders;}
 export async function installRecord(match:LocalMatch,turns:{orders:[Orders,Orders];replay:Replay}[]){
   const db=await database();return new Promise<void>((yes,no)=>{const tx=db.transaction(['active','turns'],'readwrite');const active=tx.objectStore('active'),q=active.get('last');
     q.onsuccess=()=>{if(q.result&&q.result.key!==match.key){active.put(q.result,'match/'+q.result.key);catalogMatch(active,q.result);}active.put(match,'last');catalogMatch(active,match);};

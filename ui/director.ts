@@ -8,6 +8,32 @@ export const battleFov=.69;
 export const breakupLead=.85;
 export const breakupDuration=3.25;
 
+export function formatTurnSecond(second:number){
+  const quarter=Number.isInteger(second*4)&&!Number.isInteger(second*2);
+  return second.toFixed(quarter?2:1);
+}
+
+export function bridgeCamera(frame:Frame,shipId:string,targetId:string|undefined,track:boolean){
+  const eye=frame.ships.find(h=>h.id===shipId);
+  if(!eye)return;
+  const contact=frame.ships.find(h=>h.id===targetId&&h.id!==eye.id&&h.status!=='away')??
+    frame.ships.find(h=>h.side!==eye.side&&h.status==='active');
+  const tracking=track&&!!contact;
+  const range=tracking?Math.max(20,Math.hypot(contact!.x-eye.x,contact!.y-eye.y)):1200;
+  const bearing=tracking?Math.atan2(contact!.y-eye.y,contact!.x-eye.x):eye.a;
+  const height=28;
+  return {eye,contact,bearing,height,aim:{x:eye.x+range*Math.cos(bearing),y:eye.y+range*Math.sin(bearing)},
+    pitch:tracking?Math.atan2(height,range):0,fov:tracking?Math.max(.045,Math.min(.82,2*Math.atan2(220,range))):.82};
+}
+export function bridgeProjection(view:NonNullable<ReturnType<typeof bridgeCamera>>,point:{x:number;y:number},width:number,height:number){
+  const dx=point.x-view.eye.x,dy=point.y-view.eye.y,cos=Math.cos(view.bearing),sin=Math.sin(view.bearing);
+  const ahead=dx*cos+dy*sin,up=ahead*Math.sin(view.pitch)-view.height*Math.cos(view.pitch);
+  const depth=ahead*Math.cos(view.pitch)+view.height*Math.sin(view.pitch);
+  if(depth<2)return;
+  const scale=height/(2*depth*Math.tan(view.fov/2));
+  return {x:width/2+(dx*sin-dy*cos)*scale,y:height/2-up*scale};
+}
+
 export function replayEndTime(losses:readonly Event[],reduced:boolean){
   return reduced?TURN:losses.reduce((end,loss)=>Math.max(end,loss.t+breakupDuration),TURN);
 }

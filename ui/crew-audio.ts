@@ -1,17 +1,25 @@
-import type {CrewReport} from '../game/damage-report.ts';
-import {duckMusic,playRadioWave} from './audio.ts';
-import {playReadback} from './readback.ts';
-import type {RadioSpeaker} from './radio-synthesis.ts';
+import type {ReadbackStation} from '../game/bridge.ts';
+import {duckMusic} from './audio.ts';
+import type {VoiceRole} from './crew-voice-model.ts';
+import {hasGameServer} from './hosting.ts';
+import {playNeuralVoice} from './neural-voice.ts';
+import {elevenSettings,personalReadback,usesPersonalVoice} from './elevenlabs.ts';
+import {playReadback,playSpeechClip} from './readback.ts';
+import {spokenText} from './spoken-text.ts';
 
 interface PlaybackEvents {
+  local?:boolean;
   speaking:(index:number)=>void;
   retry:(play:(()=>void)|null)=>void;
   unavailable:()=>void;
   finished?:()=>void;
+  onAir?:()=>void;
 }
 
-export function playCrewReports(reports:CrewReport[],events:PlaybackEvents){
-  let active=true,localVoice=false;
+type SpokenLine={station:ReadbackStation;text:string};
+
+export function playCrewReports(reports:SpokenLine[],events:PlaybackEvents){
+  let active=true,localVoice=!hasGameServer||!!events.local;
   let stopLine:(()=>void)|undefined;
   function stop(){
     active=false;
@@ -24,100 +32,64 @@ export function playCrewReports(reports:CrewReport[],events:PlaybackEvents){
     const report=reports[index];
     if(!report){stop();events.finished?.();return;}
     events.speaking(index);
-    function unavailable(){stop();events.unavailable();}
     function speakLocally(){
       if(!active)return;
       localVoice=true;
-      if(report.station==='comms'){
-        stopLine=speakRadio(report.text,(error,completed)=>{
-          if(!active)return;
-          if(error)unavailable();else if(completed)next(index+1);
-        },()=>events.retry(null),'comms');
-        return;
-      }
-      if(!window.speechSynthesis){unavailable();return;}
-      const synth=window.speechSynthesis,line=new SpeechSynthesisUtterance(report.text);
-      const voices=synth.getVoices().filter(v=>v.lang.startsWith('en'));
-      if(voices.length)line.voice=voices[index%voices.length];
-      line.onstart=()=>{if(active){events.retry(null);duckMusic(true);}};
-      stopLine=()=>{line.onend=line.onerror=line.onstart=null;synth.cancel();duckMusic(false);};
-      line.onend=()=>{duckMusic(false);stopLine=undefined;next(index+1);};
-      line.onerror=e=>{
+      events.retry(null);
+      stopLine=speakRadio(report.text,(error,completed)=>{
         if(!active)return;
-        duckMusic(false);
-        if(e.error==='not-allowed'){events.retry(speakLocally);return;}
-        unavailable();
-      };
-      synth.speak(line);
+        if(error){stop();events.unavailable();}
+        else if(completed)next(index+1);
+      },events.onAir,report.station,playNeuralVoice,()=>events.retry(speakLocally));
     }
-    if(localVoice)speakLocally();
-    else stopLine=playReadback(report.text,report.station,speakLocally,
-      resume=>{if(active)events.retry(resume);},()=>next(index+1));
+    if(localVoice||elevenSettings().configured)speakLocally();
+    else stopLine=playReadback(spokenText(report.text),report.station,speakLocally,
+      resume=>{if(active)events.retry(resume);},()=>next(index+1),events.onAir);
   }
   next(0);
   return stop;
 }
 
-async function offlineRadio(text:string,signal:AbortSignal,onAir:()=>void,speaker:RadioSpeaker){
-  const wave=await new Promise<ArrayBuffer>((resolve,reject)=>{
-    const worker=new Worker(new URL('./radio-worker.ts',import.meta.url),{type:'module'});
-    function cleanup(){worker.terminate();signal.removeEventListener('abort',cancel);}
-    function cancel(){cleanup();reject(signal.reason);}
-    signal.addEventListener('abort',cancel,{once:true});
-    worker.onmessage=({data})=>{cleanup();if(data instanceof ArrayBuffer)resolve(data);else reject(Error('Radio voice unavailable.'));};
-    worker.onerror=()=>{cleanup();reject(Error('Radio voice unavailable.'));};
-    worker.postMessage({text,speaker});
-  });
-  signal.throwIfAborted();await playRadioWave(wave,signal,onAir);
+// Keep the fallback local and exclude the novelty voices supplied by some operating systems.
+const preferred:Record<VoiceRole,RegExp>={weapons:/Evan|Daniel|Guy|Ryan/i,power:/Nathan|Oliver|Alex/i,
+  navigator:/Ava|Serena|Aria/i,comms:/Samantha|Zoe|Jenny/i,rival:/Nathan|Oliver|George/i,bridge:/Ava|Serena|Aria/i};
+export function naturalVoice(voices:SpeechSynthesisVoice[],station:VoiceRole){
+  const eligible=voices.filter(voice=>voice.localService&&/^en(?:[-_]|$)/i.test(voice.lang)&&/premium|enhanced|natural|neural|siri/i.test(voice.name));
+  return eligible.find(voice=>preferred[station].test(voice.name))??eligible[0];
 }
 
-export function speakRadio(text:string,done:(error?:string,completed?:boolean)=>void,onAir?:()=>void,speaker:RadioSpeaker='rival',renderOffline=offlineRadio){
-  const synth=window.speechSynthesis,life=new AbortController();
-  const line=synth&&typeof SpeechSynthesisUtterance!=='undefined'?new SpeechSynthesisUtterance(text):undefined;
-  let submitted=false,started:number|undefined,offline=false,timer:ReturnType<typeof setTimeout>|undefined;
-  function detachNative(){
-    clearTimeout(timer);
-    if(line)line.onstart=line.onend=line.onerror=null;
-    synth?.removeEventListener('voiceschanged',voicesReady);
-  }
+export function speakRadio(text:string,done:(error?:string,completed?:boolean)=>void,onAir?:()=>void,station:VoiceRole='rival',
+  render=playNeuralVoice,blocked?:()=>void){
+  const life=new AbortController();
+  let started=false,stopNative:(()=>void)|undefined,stopPersonal:(()=>void)|undefined;
   function finish(error?:string,completed=false){
     if(life.signal.aborted)return;
-    detachNative();life.abort();
-    if(submitted)synth.cancel();
-    if(started!==undefined)duckMusic(false);
+    life.abort();stopNative?.();stopPersonal?.();
+    if(started)duckMusic(false);
     done(error,completed);
   }
-  function start(){
-    started=performance.now();duckMusic(true);onAir?.();
-  }
-  function useOffline(){
-    if(offline||life.signal.aborted)return;
-    offline=true;detachNative();
-    if(submitted){submitted=false;synth.cancel();}
-    void renderOffline(text,life.signal,start,speaker).then(()=>finish(undefined,true),
-      error=>{if(!life.signal.aborted)finish(error instanceof Error?error.message:'Radio voice unavailable.');});
-  }
-  function voicesReady(){
-    if(!line||submitted||offline||life.signal.aborted)return;
-    const voices=synth.getVoices().filter(v=>v.localService&&/^en(?:[-_]|$)/i.test(v.lang));
-    const preferred=speaker==='comms'?/Samantha|Aria|Zira/i:/Daniel|David|Alex\b/i;
-    const voice=voices.find(v=>preferred.test(v.name))??voices.find(v=>v.default)??voices[0];
-    if(!voice)return;
-    clearTimeout(timer);synth.removeEventListener('voiceschanged',voicesReady);
-    line.voice=voice;line.lang=voice.lang;line.rate=1.04;submitted=true;
-    timer=setTimeout(useOffline,1800);
+  function start(){if(!started){started=true;duckMusic(true);onAir?.();}}
+  function needsGesture(){if(blocked){finish();blocked();}else finish('Press Play transmission to listen.');}
+  function fallback(){
+    const synth=window.speechSynthesis,voice=synth&&naturalVoice(synth.getVoices(),station);
+    if(!voice||typeof SpeechSynthesisUtterance==='undefined'){finish('Voice unavailable. The transmission is shown in text.');return;}
+    const line=new SpeechSynthesisUtterance(spokenText(text));
+    line.voice=voice;line.lang=voice.lang;
+    const timer=setTimeout(()=>finish('Voice playback could not start.'),4000);
     line.onstart=()=>{clearTimeout(timer);start();};
-    line.onend=()=>{
-      submitted=false;
-      // Some native voices signal completion without ever playing the utterance.
-      if(started===undefined||performance.now()-started<100)useOffline();else finish(undefined,true);
-    };
-    line.onerror=()=>{submitted=false;useOffline();};
-    try{synth.speak(line);}catch{useOffline();}
+    line.onend=()=>started?finish(undefined,true):finish('Voice playback could not start.');
+    line.onerror=e=>e.error==='not-allowed'?needsGesture():finish('Voice playback was interrupted.');
+    stopNative=()=>{clearTimeout(timer);line.onstart=line.onend=line.onerror=null;synth.cancel();};
+    try{synth.speak(line);}catch{finish('Voice playback is unavailable.');}
   }
-  if(line){
-    synth.addEventListener('voiceschanged',voicesReady);
-    timer=setTimeout(useOffline,1500);voicesReady();
-  }else useOffline();
+  const local=()=>{if(!life.signal.aborted)void render(text,life.signal,start,station).then(()=>finish(undefined,true),error=>{
+    if(life.signal.aborted)return;
+    if(error instanceof DOMException&&error.name==='NotAllowedError'){needsGesture();return;}
+    if(started)finish('Voice playback was interrupted.');else fallback();
+  });};
+  if(usesPersonalVoice(station)){
+    stopPersonal=playSpeechClip(signal=>personalReadback(text,station,signal),local,
+      resume=>{if(resume)needsGesture();},()=>finish(undefined,true),start);
+  }else local();
   return ()=>finish();
 }

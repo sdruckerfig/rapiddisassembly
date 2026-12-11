@@ -1,6 +1,6 @@
 import {stateHash} from './record.ts';
 import {clamp,clone,enemy,specs,weapons} from './catalog.ts';
-import type {Side} from './catalog.ts';
+import type {Mount,Side} from './catalog.ts';
 import {advance,coast,STEP,TURN,wrap} from './flight.ts';
 import {active,adjudicate,currentReplayRules,defaultOrders,direction,distance,nextRandom,power,shieldLimit,validOrders,warpRequired} from './state.ts';
 import type {Contact,Event,Frame,Order,Orders,Replay,Ship,Skill,State} from './state.ts';
@@ -46,8 +46,13 @@ export function armedCharges(ship:Ship,order:Order):number[]{
     return current+added;
   });
 }
+export function firingEnvelope(mount:Mount,facing:number,meters:number){
+  if(meters>weapons[mount.type].range)return 'Beyond range';
+  if(mount.type!=='plasma'&&!(mount.mask&(1<<facing)))return 'Outside arc';
+  return 'Can bear';
+}
 function solution(h:Ship,target:Ship,i:number){
-  const m=h.fit.mounts[i];return distance(h,target)<=weapons[m.type].range&&(m.type==='plasma'||(m.mask & 1<<sector(h.a,direction(h,target)))!==0);
+  return firingEnvelope(h.fit.mounts[i],sector(h.a,direction(h,target)),distance(h,target))==='Can bear';
 }
 export function computer(s:State,side:Side,skill:Skill):Orders{
   const orders=defaultOrders(s,side);
@@ -70,15 +75,15 @@ export function computer(s:State,side:Side,skill:Skill):Orders{
   }
   return orders;
 }
-interface Hit {from:string;to:string;amount:number;arc:number;label:string;mount?:number;impactFrom?:Event['impactFrom']}
+interface Hit {contactId?:string;from:string;to:string;amount:number;arc:number;label:string;mount?:number;impactFrom?:Event['impactFrom']}
 export function resolve(initial:State,left:Orders,right:Orders,rules=currentReplayRules):{state:State;replay:Replay}{
   if(initial.result||!validOrders(initial,0,left)||!validOrders(initial,1,right))throw Error('Turn orders are invalid or already resolved.');
   const s=clone(initial),orders={...left,...right},events:Event[]=[],frames:Frame[]=[];
   const plans=new Map(active(s).map(h=>[h.id,driveFor(h,orders[h.id])]));
   const fired=new Set<string>(),initialSolutions=new Set<string>();
-  function event(t:number,kind:Event['kind'],from:string,to:string,text:string,arc?:number,mount?:number,impactFrom?:Event['impactFrom']){
+  function event(t:number,kind:Event['kind'],from:string,to:string,text:string,arc?:number,mount?:number,impactFrom?:Event['impactFrom'],detail?:Pick<Event,'contactId'|'shieldOpened'|'hullDamage'>){
     const type=mount===undefined?undefined:s.ships.find(h=>h.id===from)?.fit.mounts[mount]?.type;
-    events.push({t,kind,from,to,text,arc,mount,...(type==='railgun'?{weapon:type}:{}),...(impactFrom?{impactFrom}:{})});
+    events.push({t,kind,from,to,text,arc,mount,...detail,...(type==='railgun'?{weapon:type}:{}),...(impactFrom?{impactFrom}:{})});
   }
   function burning(h:Ship,t:number){const order=orders[h.id];if(!order||!order.drive||h.station||h.status!=='active'||h.fuel<=0)return false;const b=maneuverAt(order,t);return b.throttle>0&&t>=b.start&&t<b.start+b.duration;}
   function frame(t:number){frames.push({t,ships:s.ships.map(h=>({id:h.id,x:h.x,y:h.y,a:h.a,hp:h.hp,fuel:h.fuel,vx:h.vx,vy:h.vy,side:h.side,status:h.status,
@@ -90,7 +95,7 @@ export function resolve(initial:State,left:Orders,right:Orders,rules=currentRepl
     h.shield[hit.arc]-=absorbed;
     const damage=Math.max(0,hit.amount-absorbed-h.fit.units.armor*.35);
     h.hp=Math.max(0,h.hp-damage);
-    event(t,'hit',hit.from,h.id,hit.label+' · sector '+(hit.arc+1)+' absorbed '+Math.round(absorbed)+' · hull −'+Math.round(damage),hit.arc,hit.mount,hit.impactFrom);
+    event(t,'hit',hit.from,h.id,hit.label+' · sector '+(hit.arc+1)+' absorbed '+Math.round(absorbed)+' · hull −'+Math.round(damage),hit.arc,hit.mount,hit.impactFrom,{shieldOpened:absorbed>0&&h.shield[hit.arc]===0,hullDamage:Math.round(damage),...(hit.contactId?{contactId:hit.contactId}:{})});
     if(rules>=2&&damage>=6&&shieldLimit(h,hit.arc)>0){
       h.batteryLimit??=h.fit.shields.map(n=>n*3);
       h.batteryLimit[hit.arc]=Math.max(0,h.batteryLimit[hit.arc]-Math.ceil(damage/8));
@@ -105,14 +110,15 @@ export function resolve(initial:State,left:Orders,right:Orders,rules=currentRepl
       else if(r>.85&&h.warp){h.warp--;event(t,'system',hit.from,h.id,'Warp drive disabled · '+h.warp+' working');}
       else if(r<.76){h.reactorHealth=Math.max(.2,h.reactorHealth-.12);event(t,'system',hit.from,h.id,'Reactor output reduced');}
     }
-    if(h.hp===0&&h.status==='active'){h.status='wreck';event(t,'destroy',hit.from,h.id,h.fit.name+' lost');}
+    if(h.hp===0&&h.status==='active'){h.status='wreck';event(t,'destroy',hit.from,h.id,h.fit.name+' lost',hit.arc);}
   }
   const launchCalls={plasma:'Plasma released',fighters:'Fighter group launched',seekers:'Seeker away',
     missile:'Missile away',buster:'Buster away · acquiring navigation lock'};
   const contactSpeeds={fighters:440,plasma:530,seekers:690,missile:920,buster:180};
   function launch(h:Ship,target:Ship,kind:Contact['kind'],damage:number,t:number,heavy=false,mount?:number){
-    s.contacts.push({id:'c'+(++s.serial),side:h.side,source:h.id,target:target.id,x:h.x,y:h.y,vx:h.vx,vy:h.vy,life:kind==='fighters'?64:40,kind,damage,...(kind==='buster'?{lockRemaining:4}:{}),...(heavy?{heavy:true}:{})});
-    event(t,'launch',h.id,target.id,heavy?'Heavy seeker away':launchCalls[kind],undefined,mount);
+    const contactId='c'+(++s.serial);
+    s.contacts.push({id:contactId,side:h.side,source:h.id,target:target.id,x:h.x,y:h.y,vx:h.vx,vy:h.vy,life:kind==='fighters'?64:40,kind,damage,...(kind==='buster'?{lockRemaining:4}:{}),...(heavy?{heavy:true}:{})});
+    event(t,'launch',h.id,target.id,heavy?'Heavy seeker away':launchCalls[kind],undefined,mount,undefined,{contactId});
   }
   for(const h of active(s)){
     const o=orders[h.id],target=s.ships.find(v=>v.id===o.target)!;
@@ -182,7 +188,7 @@ export function resolve(initial:State,left:Orders,right:Orders,rules=currentRepl
       if(!locking&&d<speed*STEP+90){
         if(target.fit.units.belt&&orders[target.id].shield>=4&&nextRandom(s)<Math.min(.85,.35*target.fit.units.belt)){
           event(t,'intercept',target.id,c.source,'Defensive belt intercepted '+c.kind);
-        }else hits.push({from:c.source,to:c.target,arc:sector(target.a,direction(target,c)),amount:c.damage,label:c.kind==='buster'?'Buster · relativistic impact':c.kind==='missile'?'Missile impact':c.heavy?'Heavy seeker':c.kind,...(c.kind==='missile'||c.kind==='buster'?{impactFrom:{x:c.x,y:c.y}}:{})});
+        }else hits.push({contactId:c.id,from:c.source,to:c.target,arc:sector(target.a,direction(target,c)),amount:c.damage,label:c.kind==='buster'?'Buster · relativistic impact':c.kind==='missile'?'Missile impact':c.heavy?'Heavy seeker':c.kind,...(c.kind==='missile'||c.kind==='buster'?{impactFrom:{x:c.x,y:c.y}}:{})});
         return false;
       }
       c.x+=c.vx*STEP;c.y+=c.vy*STEP;c.life-=STEP;return true;

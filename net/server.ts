@@ -1,3 +1,5 @@
+import {openPractice} from '../game/practice.ts';
+import type {PracticeSource} from '../game/practice.ts';
 import {voiceRequest} from './voice.ts';
 import {createServer} from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
@@ -17,7 +19,7 @@ const dbdir=process.env.MATCH_DIR??path.join(root,'.data');mkdirSync(dbdir,{recu
 const db=new DatabaseSync(path.join(dbdir,'matches.sqlite'));
 db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS matches (code TEXT PRIMARY KEY, body TEXT NOT NULL);');
 db.exec('CREATE TABLE IF NOT EXISTS turns (code TEXT NOT NULL, turn INTEGER NOT NULL, orders TEXT NOT NULL, replay TEXT NOT NULL, PRIMARY KEY(code,turn))');
-const record=db.prepare('INSERT INTO turns VALUES (?,?,?,?)'), prior=db.prepare('SELECT replay FROM turns WHERE code=? AND turn=?');
+const record=db.prepare('INSERT INTO turns VALUES (?,?,?,?)'), prior=db.prepare('SELECT replay, orders FROM turns WHERE code=? AND turn=?');
 const get=db.prepare('SELECT body FROM matches WHERE code=?'),put=db.prepare('INSERT OR REPLACE INTO matches VALUES (?,?)');
 interface Room {rematchFits?:[Record<string,Blueprint>|null,Record<string,Blueprint>|null];successor?:string;code:string;config:Config;tokens:[string,string|null];state:State;replay:Replay|null;orders:[Orders|null,Orders|null];deadline:number|null;chat:ChatLine[]}
 const seats=new Map<WebSocket,{room:string;side:Side}>();
@@ -54,7 +56,8 @@ function config(value:Config){
   if(!value||!scenarios.some(s=>s.id===value.id&&s.id!=='surprise')||!Number.isSafeInteger(value.seed)||!Number.isInteger(value.count)||value.count<1||value.count>4||!Array.isArray(value.fleets)||!fleet(value.fleets[0]))throw Error('Invalid mission or fleet.');
   return {...value,exercise:undefined,skill:'captain' as const,fleets:[value.fleets[0],[]] as [Blueprint[],Blueprint[]]};
 }
-function message(ws:WebSocket,m:Request){
+const practiceCache=new WeakMap<WebSocket,{room:string;turn:number;source:Promise<PracticeSource>}>();
+async function message(ws:WebSocket,m:Request){
   const seat=seats.get(ws);
   if(!m||typeof m!=='object')throw Error('Invalid message.');
   if(m.type==='create'&&!seat){
@@ -102,6 +105,27 @@ function message(ws:WebSocket,m:Request){
     for(const [socket,a] of [...seats])if(a.room===r.code)attach(socket,next,a.side);
     return;
   }
+  if(m.type==='practice'||m.type==='simulatePractice'){
+    if(!r.state.result||!Number.isInteger(m.turn)||m.turn<1||m.turn>=r.state.turn)throw Error('Practice requires a completed engagement and a recorded turn.');
+    let cached=practiceCache.get(ws);
+    if(!cached||cached.room!==r.code||cached.turn!==m.turn){
+      const source=openPractice(r.config,m.turn,side,n=>{
+        const row=prior.get(r.code,n);
+        return row?{orders:JSON.parse(String(row.orders)),replay:JSON.parse(String(row.replay))}:undefined;
+      });
+      cached={room:r.code,turn:m.turn,source};practiceCache.set(ws,cached);
+    }
+    const session=await cached.source;
+    if(seats.get(ws)!==seat)return;
+    if(m.type==='practice'){
+      send(ws,{type:'practice',start:{state:publicState({...r,state:session.state},side),orders:session.orders,original:seatReplay(session.original,side)!}});
+    }else{
+      if(!validOrders(session.state,side,m.orders))throw Error('Check the practice orders and reactor allocation.');
+      const replay=await session.simulate(m.orders);
+      send(ws,{type:'practiceResult',replay:seatReplay(replay,side)!});
+    }
+    return;
+  }
   if(m.type==='past'){
     if(!Number.isInteger(m.turn)||m.turn<=0||m.turn>=r.state.turn)throw Error('Turn is unavailable.');
     const row=prior.get(r.code,m.turn);if(!row)throw Error('Replay was not recorded.');send(ws,{type:'past',replay:seatReplay(JSON.parse(String(row.replay)),side)!});return;
@@ -129,7 +153,7 @@ function message(ws:WebSocket,m:Request){
   }else throw Error('Unknown action.');
   save(r);broadcast(r);
 }
-const types:Record<string,string>={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml','.woff2':'font/woff2','.wasm':'application/wasm','.ktx2':'image/ktx2','.glb':'model/gltf-binary','.webp':'image/webp','.ogg':'audio/ogg'};
+const types:Record<string,string>={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml','.woff2':'font/woff2','.wasm':'application/wasm','.ktx2':'image/ktx2','.glb':'model/gltf-binary','.webp':'image/webp','.ogg':'audio/ogg','.m4a':'audio/mp4'};
 const http=createServer((req,res)=>{
   if(req.url?.startsWith('/voice/')){void voiceRequest(req,res,req.url).catch(()=>{if(!res.headersSent)res.writeHead(503);res.end();});return;}
   if(!['GET','HEAD'].includes(req.method??'')){res.writeHead(405).end();return;}
@@ -143,9 +167,21 @@ const http=createServer((req,res)=>{
   const ext=encoding.includes('br')&&existsSync(file+'.br')?'.br':encoding.includes('gzip')&&existsSync(file+'.gz')?'.gz':'';
   const payload=file+ext,stat=statSync(payload),tag='"'+stat.size.toString(16)+'-'+Math.floor(stat.mtimeMs).toString(16)+'"';
   const cache=pathname.startsWith('/assets/')?'public,max-age=31536000,immutable':pathname==='/'?'no-cache':'public,max-age=300,must-revalidate';
-  const headers={'Vary':'Accept-Encoding','ETag':tag,'Cache-Control':cache};
+  const mime=types[path.extname(file)]??'application/octet-stream';
+  const headers={'Vary':'Accept-Encoding','ETag':tag,'Cache-Control':cache,'Content-Type':mime,'X-Content-Type-Options':'nosniff'};
   if(req.headers['if-none-match']===tag){res.writeHead(304,headers).end();return;}
-  res.writeHead(200,{...headers,...(ext?{'Content-Encoding':ext==='.br'?'br':'gzip'}:{}),'Content-Length':stat.size,'Content-Type':types[path.extname(file)]??'application/octet-stream','X-Content-Type-Options':'nosniff'});
+  if(mime==='audio/mp4'){
+    res.setHeader('Accept-Ranges','bytes');
+    const range=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range??'');
+    if(req.method==='GET'&&range&&(range[1]||range[2])&&(!req.headers['if-range']||req.headers['if-range']===tag)){
+      const start=range[1]?Number(range[1]):Math.max(0,stat.size-Number(range[2]));
+      const end=range[1]&&range[2]?Math.min(Number(range[2]),stat.size-1):stat.size-1;
+      if(start>end){res.writeHead(416,{...headers,'Content-Range':'bytes */'+stat.size}).end();return;}
+      res.writeHead(206,{...headers,'Content-Range':'bytes '+start+'-'+end+'/'+stat.size,'Content-Length':end-start+1});
+      createReadStream(payload,{start,end}).on('error',()=>res.destroy()).pipe(res);return;
+    }
+  }
+  res.writeHead(200,{...headers,...(ext?{'Content-Encoding':ext==='.br'?'br':'gzip'}:{}),'Content-Length':stat.size});
   if(req.method==='HEAD')res.end();else createReadStream(payload).on('error',()=>res.destroy()).pipe(res);
 });
 const sockets=new WebSocketServer({noServer:true,maxPayload:1024*1024,perMessageDeflate:false});
@@ -159,7 +195,8 @@ sockets.on('connection',ws=>{
   let start=Date.now(),count=0;
   ws.on('message',raw=>{
     if(Date.now()-start>10000){start=Date.now();count=0;}if(++count>80){ws.close(1008,'Too many messages');return;}
-    try{message(ws,JSON.parse(raw.toString()));}catch(e){send(ws,{type:'error',message:e instanceof Error?e.message:'Invalid request'});}
+    const fail=(e:unknown)=>send(ws,{type:'error',message:e instanceof Error?e.message:'Invalid request'});
+    try{void message(ws,JSON.parse(raw.toString())).catch(fail);}catch(e){fail(e);}
   });
   ws.on('error',()=>ws.terminate());ws.on('close',()=>{alive.delete(ws);const a=seats.get(ws);seats.delete(ws);if(a){const r=read(a.room);if(r)broadcast(r);}});
 });

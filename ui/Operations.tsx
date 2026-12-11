@@ -5,6 +5,7 @@ import {createGame,defaults} from '../game/state.ts';
 import type {Config} from '../game/state.ts';
 import type {ComponentChildren} from 'preact';
 import {Arrow,Field,Sheet} from './shared.tsx';
+import {hasGameServer} from './hosting.ts';
 export type Mode='solo'|'local'|'online';
 export function Operations({cfg,change,launch,library,resume,records,join,initialInvite,onlineResume,captainControls}:{cfg:Config;change:(c:Config)=>void;launch:(mode:Mode)=>void;library:Blueprint[];records:()=>void;resume:(()=>void)|null;join:(code:string,fleet:Blueprint[])=>void;initialInvite:string;onlineResume:(()=>void)|null;captainControls:ComponentChildren}){
   const [mode,setMode]=useState<Mode>('solo'),[sheet,setSheet]=useState(initialInvite?'join':''),[code,setCode]=useState(initialInvite);
@@ -21,10 +22,10 @@ export function Operations({cfg,change,launch,library,resume,records,join,initia
   function select(id:Mission){if(id==='surprise')setMode('solo');change({...cfg,id,fleets:[[],[]]});}
   const update=(k:Partial<Config>)=>change({...cfg,...k});
   const matchActions=<>
-    <button onClick={()=>{setSheet('');records();}}>Saved engagements</button>
+    <button class="roster-wide" onClick={()=>{setSheet('');records();}}>Saved engagements</button>
     {onlineResume&&<button onClick={onlineResume}>Rejoin match ↗</button>}
-    <button onClick={()=>setSheet('join')}>Join with code ↗</button>
-    {resume&&<button class="primary resume-local" onClick={resume}>Resume local match <Arrow/></button>}
+    {hasGameServer&&<button onClick={()=>setSheet('join')}>Join with code ↗</button>}
+    {resume&&<button class="primary roster-wide" onClick={resume}>Resume local match <Arrow/></button>}
   </>;
   return <main class="operations">
     <section class="mission-rail" aria-label="Mission selection">
@@ -53,7 +54,7 @@ export function Operations({cfg,change,launch,library,resume,records,join,initia
     </section>
     {sheet==='matches'&&<Sheet title="Matches" close={()=>setSheet('')}><div class="roster-links dialog-links">{matchActions}</div></Sheet>}
     {sheet==='config'&&<Sheet title="Mission configuration" close={()=>setSheet('')}><p>{m.objective}</p>
-      <Field name="Command mode"><select value={mode} onChange={e=>setMode(e.currentTarget.value as Mode)}>{Object.entries(modes).filter(([k])=>m.id!=='surprise'||k==='solo').map(([k,v])=><option value={k}>{v}</option>)}</select></Field>
+      <Field name="Command mode"><select value={mode} onChange={e=>setMode(e.currentTarget.value as Mode)}>{Object.entries(modes).filter(([k])=>(m.id!=='surprise'||k==='solo')&&(hasGameServer||k!=='online')).map(([k,v])=><option value={k}>{v}</option>)}</select></Field>
       {mode==='solo'&&captainControls}
       {(m.id==='dogfight'||m.id==='surprise')&&<Field name={m.id==='surprise'?'Ambushing dreadnoughts':'Ships per standard fleet'}><select value={cfg.count} onChange={e=>update({count:+e.currentTarget.value})}>{[1,2,3,4].map(i=><option>{i}</option>)}</select></Field>}
       {m.id==='surprise'&&<Field name="Your ships"><select value={cfg.wing??1} onChange={e=>update({wing:+e.currentTarget.value})}>{[1,2,3,4].map(i=><option>{i}</option>)}</select></Field>}

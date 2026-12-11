@@ -1,4 +1,6 @@
 import {bridgeInstructions,bridgeSchema,readBridgeReply} from '../game/bridge-language.ts';
+import {crewRoles} from '../game/bridge-crew.ts';
+import type {CrewBriefing,CrewStation} from '../game/bridge-crew.ts';
 import {applyInstructions,bridgeClauses,directInstruction} from '../game/bridge.ts';
 import type {Context,Instruction} from '../game/bridge.ts';
 import {enemy} from '../game/catalog.ts';
@@ -35,7 +37,17 @@ export function exactChromeDirective(text:string,address:Context){
 
 export class ChromeBridge extends ChromeModel {
   constructor(api:LanguageModelAPI|undefined,changed:(status:ModelStatus)=>void){
-    super(api,changed,'You assist the player in a fictional spaceship game. Transcribe audio verbatim when asked. For text directives, follow the translation rules and respond in the specified JSON format.',true);
+    super(api,changed,'You assist the player in a fictional spaceship game. Transcribe audio verbatim when asked. Translate directives when asked for orders. In a crew conversation, speak as the addressed officer. Always use the requested JSON format.',true);
+  }
+  async converse(station:CrewStation,facts:CrewBriefing,question:string,history:{who:string;text:string}[],signal:AbortSignal){
+    const prompt=['You are the '+crewRoles[station]+' aboard '+facts.ship+'. Your captain is speaking to you in person.',
+      'Answer their latest question in character, in one or two conversational sentences. Use the supplied instrument readings for facts. Fleet lists friendlies. Contacts lists hostiles. Never invent ship names, reports, radio replies or game events. If the readings do not answer a factual question, say so. Refer back to the conversation when appropriate.',
+      'This is a conversation only. Never claim to have changed an order or resolved a turn. If asked to carry out an order, direct the captain to Fleet orders.',
+      JSON.stringify({instruments:facts,conversation:history.slice(-6),captain:question})].join('\n');
+    const raw=await this.prompt(prompt,{type:'object',properties:{reply:{type:'string'}},required:['reply'],additionalProperties:false},signal);
+    const answer:unknown=JSON.parse(raw)?.reply;
+    if(typeof answer!=='string'||!answer.trim()||answer.length>900)throw Error('No reply from the officer.');
+    return answer.trim();
   }
   private async translate(context:ReturnType<typeof directiveContext>,signal:AbortSignal){
     const {utterance,...briefing}=context;

@@ -1,9 +1,8 @@
-import type {Mission} from '../game/catalog.ts';
-import {MissionScore} from './score.ts';
+import {createScore} from './score.ts';
 import {note,noise,freq} from './synth.ts';
-let context:AudioContext|undefined,score:GainNode|undefined,effects:GainNode|undefined,orchestra:MissionScore|undefined;
-let mission:Mission='duel';
-let enabled=false,combat=false,duck=false,musicLevel=.35,effectsLevel=.72;
+let context:AudioContext|undefined,score:GainNode|undefined,effects:GainNode|undefined;
+let soundtrack:HTMLAudioElement|undefined;
+let enabled=false,duck=false,musicLevel=.35,effectsLevel=.72;
 function levels(){
   if(!context||!score||!effects)return;
   const t=context.currentTime;
@@ -12,13 +11,15 @@ function levels(){
   if(enabled&&effectsLevel)effects.gain.setTargetAtTime(effectsLevel*(duck?.26:1),t,.04);
   else {effects.gain.cancelScheduledValues(t);effects.gain.setValueAtTime(0,t);}
 }
-function startScore(){
-  if(enabled&&musicLevel&&!document.hidden)orchestra?.select(mission);
-}
-export function selectMissionMusic(id:Mission){
-  if(id===mission)return;
-  mission=id;
-  startScore();
+function syncPlayback(){
+  if(!context||!score)return;
+  const audible=enabled&&!document.hidden;
+  if(audible)void context.resume().catch(()=>{});
+  else void context.suspend().catch(()=>{});
+  if(!audible||musicLevel<=0){soundtrack?.pause();return;}
+  soundtrack??=createScore(context,score);
+  if(soundtrack.error)soundtrack.load();
+  if(soundtrack.paused)void soundtrack.play().catch(()=>{});
 }
 export function audioSettings(master:boolean,music:number,sfx:number){
   enabled=master;musicLevel=music;effectsLevel=sfx;
@@ -27,39 +28,47 @@ export function audioSettings(master:boolean,music:number,sfx:number){
     context=new AudioContext();score=context.createGain();effects=context.createGain();const limiter=context.createDynamicsCompressor();
     score.gain.value=0;effects.gain.value=0;
     score.connect(limiter);effects.connect(limiter);limiter.connect(context.destination);
-    orchestra=new MissionScore(context,score);orchestra.combat(combat);
-    document.addEventListener('visibilitychange',()=>{if(!context)return;if(document.hidden)void context.suspend();else if(enabled){void context.resume().catch(()=>{});startScore();}});
+    document.addEventListener('visibilitychange',syncPlayback);
   }catch{return;}}
-  levels();if(!context)return;
-  if(master){void context.resume().catch(()=>{});startScore();}
-  else void context.suspend().catch(()=>{});
+  levels();
+  syncPlayback();
 }
 export const duckMusic=(on:boolean)=>{duck=on;levels();};
-export async function playRadioWave(wave:ArrayBuffer,signal:AbortSignal,onAir:()=>void){
+export async function playVoiceAudio(signal:AbortSignal,onAir:()=>void,radio:boolean,generate:(receive:(samples:Float32Array<ArrayBuffer>)=>void)=>Promise<void>){
   const ctx=context;
-  if(!ctx||!enabled||ctx.state!=='running')throw Error('Press Play transmission to listen.');
-  const buffer=await ctx.decodeAudioData(wave);
+  if(!ctx||!enabled||ctx.state!=='running')throw new DOMException('Press Play to listen.','NotAllowedError');
   signal.throwIfAborted();
-  const source=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),gain=ctx.createGain();
-  source.buffer=buffer;
-  filter.type='highpass';filter.frequency.value=230;gain.gain.value=.9;
-  source.connect(filter);filter.connect(gain);gain.connect(ctx.destination);
-  await new Promise<void>((resolve,reject)=>{
-    function cleanup(){
-      signal.removeEventListener('abort',stop);source.onended=null;
-      source.disconnect();filter.disconnect();gain.disconnect();
-    }
-    function stop(){source.stop();cleanup();reject(signal.reason);}
-    signal.addEventListener('abort',stop,{once:true});
-    source.onended=()=>{cleanup();resolve();};
-    source.start();onAir();
-  });
+  const filter=ctx.createBiquadFilter(),sources=new Set<AudioBufferSourceNode>();
+  filter.type='highpass';filter.frequency.value=radio?120:60;filter.connect(ctx.destination);
+  let nextTime=0,finished=false,started=false;
+  let drained=()=>{};
+  const playback=new Promise<void>(resolve=>{drained=resolve;});
+  const stop=()=>{for(const source of sources){source.onended=null;source.stop();source.disconnect();}sources.clear();drained();};
+  signal.addEventListener('abort',stop,{once:true});
+  try{
+    await generate(samples=>{
+      if(signal.aborted||!samples.length)return;
+      const buffer=ctx.createBuffer(1,samples.length,24000);
+      buffer.copyToChannel(samples,0);
+      const source=ctx.createBufferSource();
+      source.buffer=buffer;source.connect(filter);sources.add(source);
+      source.onended=()=>{sources.delete(source);source.disconnect();if(finished&&!sources.size)drained();};
+      nextTime=Math.max(ctx.currentTime+.015,nextTime);
+      source.start(nextTime);nextTime+=buffer.duration+.12;
+      if(!started){started=true;onAir();}
+    });
+    signal.throwIfAborted();
+    if(!started)throw Error('No speech was generated.');
+    finished=true;
+    if(sources.size)await playback;
+    signal.throwIfAborted();
+  }finally{signal.removeEventListener('abort',stop);stop();filter.disconnect();}
 }
-export const combatMusic=(on:boolean)=>{combat=on;orchestra?.combat(on);};
 export function cue(kind:string,on=true){
   if(!on||!enabled||!context||!effects||context.state!=='running'||document.hidden)return;
   const t=context.currentTime,g=effects;
-  if(kind==='radio'){noise(g,t,.06,1900,.035);note(g,'sine',t+.05,.06,860,.045);note(g,'sine',t+.12,.07,620,.035);}
+  if(kind==='static')noise(g,t,.22,2600,.12);
+  else if(kind==='radio'){noise(g,t,.06,1900,.035);note(g,'sine',t+.05,.06,860,.045);note(g,'sine',t+.12,.07,620,.035);}
   else if(kind==='destroy'){
     noise(g,t,.17,3900,.22);
     note(g,'sawtooth',t+.04,.38,175,.10,.012,44);

@@ -18,7 +18,7 @@ export interface State {version:1;id:Mission;seed:number;rng:number;turn:number;
 export interface Config {exercise?:'coast'|'shield';id:Mission;seed:number;count:number;wing?:number;fleets:[Blueprint[],Blueprint[]];skill:Skill}
 export interface Pose {systems?:{charges:number[];shields:number[];limits:number[];drive:number;reactor:number;warp:number};id:string;x:number;y:number;a:number;hp:number;fuel:number;vx:number;vy:number;side:Side;status:Ship['status'];burn:boolean}
 export interface Frame {t:number;ships:Pose[];contacts:Pick<Contact,'x'|'y'|'kind'|'id'>[]}
-export interface Event {t:number;kind:'hit'|'miss'|'launch'|'intercept'|'capture'|'withdraw'|'system'|'destroy'|'board';from:string;to:string;text:string;arc?:number;mount?:number;weapon?:Weapon;impactFrom?:{x:number;y:number}}
+export interface Event {contactId?:string;shieldOpened?:boolean;hullDamage?:number;t:number;kind:'hit'|'miss'|'launch'|'intercept'|'capture'|'withdraw'|'system'|'destroy'|'board';from:string;to:string;text:string;arc?:number;mount?:number;weapon?:Weapon;impactFrom?:{x:number;y:number}}
 export interface Replay {rules?:number;turn:number;checksum:string;frames:Frame[];events:Event[];captain?:CaptainTurn}
 export const currentReplayRules=3;
 export const nextRandom=(s:State)=>((s.rng=(Math.imul(s.rng,1664525)+1013904223)>>>0)/4294967296);

@@ -20,7 +20,8 @@ export function replayHighlights(events:Event[],shipId:string) {
   const weight={destroy:10,capture:9,withdraw:8,hit:6,intercept:7,launch:4,board:5,system:2,miss:1};
   events.forEach((event,index)=>{
     const priority=weight[event.kind]+(event.to===shipId||event.from===shipId?1:0)
-      +(event.kind==='hit'&&event.to===shipId&&!event.text.includes('absorbed 0 ')?1.5:0);
+      +(event.kind==='hit'&&event.to===shipId&&!event.text.includes('absorbed 0 ')?1.5:0)
+      +(event.kind==='system'&&event.text.startsWith('Cargo hold lost')?7:0);
     if(priority>(moments.get(event.t)?.priority??0))moments.set(event.t,{index,priority});
   });
   return [...moments.values()].map(m=>m.index);
@@ -29,6 +30,15 @@ export function replayHighlights(events:Event[],shipId:string) {
 export function describeMoment(event:Event,ships:Ship[]) {
   const name=(id:string)=>ships.find(h=>h.id===id)?.fit.name??id;
   if(event.kind==='destroy')return name(event.to)+' broke apart.';
+  if(event.kind==='system'){
+    const holds=event.text.match(/^Cargo hold lost · (\d+) intact$/)?.[1];
+    if(holds!==undefined){
+      const capacity=ships.find(h=>h.id===event.to)?.fit.units.cargo;
+      if(holds==='0')return name(event.to)+' lost its last cargo hold.';
+      const first=capacity===Number(holds)+1;
+      return name(event.to)+(first?' lost its first cargo hold. ':' lost a cargo hold. ')+holds+(capacity?' of '+capacity:'')+' remain.';
+    }
+  }
   if(event.kind==='intercept')return name(event.from)+' intercepted '+name(event.to)+'’s '+event.text.split('intercepted ').pop()+'.';
   if(event.kind==='hit'){
     const hit=event.text.match(/^(.+) · sector (\d+) absorbed (\d+) · hull −(\d+)$/);

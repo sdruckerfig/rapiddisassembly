@@ -1,3 +1,4 @@
+import {allocationReadback,bankReadiness} from './turn-plan.ts';
 import {courseCoordinates,plotCourse} from './course.ts';
 import {bankChargePercent,clone,weapons} from './catalog.ts';
 import type {Side} from './catalog.ts';
@@ -26,7 +27,7 @@ export function weaponsReport(ship:Ship,order?:Order){
     const percent=bankChargePercent(m.type,charges[i]??0);
     return 'Bank '+String.fromCharCode(65+i)+', '+weapons[m.type].label+', '+(percent===100?'ready':percent+' percent charged');
   });
-  const heading=order&&banks.length?ship.fit.name+' weapons forecast. ':ship.fit.name+'. ';
+  const heading=order&&banks.length?ship.fit.name+'. '+allocationReadback(bankReadiness(ship,order),order.guns)+' Projected charge. ':ship.fit.name+'. ';
   return heading+(banks.length?banks.join('. ')+'.':'No weapon banks installed.');
 }
 const spoken:Record<string,string>={zero:'0',one:'1',two:'2',three:'3',four:'4',five:'5',six:'6',seven:'7',eight:'8',nine:'9',ten:'10',eleven:'11',twelve:'12',thirteen:'13',fourteen:'14',fifteen:'15',sixteen:'16',half:'50',full:'100'};
@@ -90,7 +91,8 @@ export function applyInstructions(state:State,side:Side,current:Orders,context:C
         default:{
           const ok=item.action==='seekers'?h.ammo>0:item.action==='heavy'?(h.heavy??0)>0:item.action==='fighters'?h.fighters>0:item.action==='board'?h.marines>0&&h.fit.units.transporter>0:item.action==='tractor'?h.fit.units.tractor>0:state.turn>=11;
           if(!ok)throw Error(h.fit.name+' cannot issue '+item.action+' this turn.');
-          o.special=item.action;o.target=target.id;detail=item.action+' order';break;}
+          o.special=item.action;o.target=target.id;
+          detail=item.action==='seekers'?'queued a seeker for '+target.fit.name+(o.guns<4?' and needs 4 weapons power to launch':''):item.action+' order';break;}
       }
       readback.push(h.fit.name+' '+detail);
     }
@@ -123,6 +125,8 @@ export function directInstruction(raw:string,context:Context):Instruction[]|null
     return [corrected];
   }
   if((m=q.match(/^(?:face|track|target) (.+)$/)))return [{action:q.startsWith('face')?'face':'target',target:m[1].trim()}];
+  const auxiliary=q.match(/^(?:fire|launch|deploy|send) (?:a |the |our )?(heavy seekers?|seekers?|(?:drone )?fighters?)(?: (?:at|on|against) (.+))?$/);
+  if(auxiliary)return [{action:auxiliary[1].startsWith('heavy')?'heavy':auxiliary[1].includes('fighter')?'fighters':'seekers',target:auxiliary[2]}];
   const launcher=q.match(/^(?:fire|launch) (?:the |a )?(railguns?|missiles?|busters?)\b(.*)$/);
   if(launcher){
     const timing=launcher[2].match(/ at (?:second |t plus )?(\d+)\s*(?:s|seconds?)?$/);

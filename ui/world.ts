@@ -26,7 +26,7 @@ import type {ViewData} from './space-types.ts';
 import type {Frame,Pose} from '../game/state.ts';
 import {coastTrack,frameAt,predict} from '../game/combat.ts';
 import {equipMounts} from './hardpoints.ts';
-import {battleFov,battleHullScale,breakupDuration,breakupLead,fleetCamera,metersPerSceneUnit,wreckAge} from './director.ts';
+import {battleFov,battleHullScale,breakupDuration,breakupLead,bridgeCamera,bridgeProjection,fleetCamera,metersPerSceneUnit,wreckAge} from './director.ts';
 import {drawRupture,drawWreckContact,HullWreckage} from './wreckage.ts';
 import {environment} from './environment.ts';
 type V={x:number;y:number};
@@ -40,6 +40,7 @@ export function initialFrame(d:ViewData):Frame{
   return d.frame??{t:0,ships:d.state?.ships.map(h=>({id:h.id,x:h.x,y:h.y,a:h.a,hp:h.hp,fuel:h.fuel,vx:h.vx,vy:h.vy,side:h.side,status:h.status,burn:false}))??[],contacts:d.state?.contacts??[]};
 }
 export class FlightView{
+  private onboard?:ReturnType<typeof bridgeCamera>;
   private readonly wreckage=new WeakMap<TransformNode,HullWreckage>();
   private blastLight?:PointLight;
   private readonly labelFamily:string;
@@ -131,8 +132,10 @@ export class FlightView{
     }catch{if(!this.dead&&this.sources.get(id)===request)this.feedback('Hull art unavailable · contact symbols active');}
   }
   getPlan(d:ViewData){if(!d.state||!d.ship||!d.order)return;
-    const key=JSON.stringify([d.state.turn,d.ship.id,d.order,d.state.seed]);if(key===this.key)return;this.key=key;
-    this.cachedPlan=predict(d.state,d.ship,d.order,1);this.coast=coastTrack(d.state,d.ship);const target=d.state.ships.find(h=>h.id===d.order!.target);this.contactTrack=target?coastTrack(d.state,target):[];
+    const targetId=d.order.banks?.[d.plotMount??0]?.target??d.order.target;
+    const key=JSON.stringify([d.state.turn,d.ship.id,d.order,d.state.seed,targetId]);if(key===this.key)return;this.key=key;
+    this.cachedPlan=d.plotForecast?.own??predict(d.state,d.ship,d.order,1);this.coast=coastTrack(d.state,d.ship);
+    const target=d.state.ships.find(h=>h.id===targetId);this.contactTrack=d.plotForecast?.contact??(target?coastTrack(d.state,target,1):[]);
   }
   grid(d:ViewData,poses:Pose[]){
     const visible=poses.filter(p=>p.status!=='away');if(!visible.length)return;
@@ -149,6 +152,7 @@ export class FlightView{
   }
   circle(p:V,r:number,color:string,fill=false){const c=this.ctx;c.beginPath();c.arc(p.x,p.y,r,0,Math.PI*2);if(fill){c.fillStyle=color;c.fill();}else{c.strokeStyle=color;c.stroke();}}
   coords(p:V,d:ViewData):V{
+    if(this.onboard)return bridgeProjection(this.onboard,p,this.width,this.height)??{x:-2000,y:this.height*2};
     if(d.mode==='plot'||!this.cam||!this.scene||!this.engine)return this.xy(p);
     const point=Vector3.Project(this.point(p),Matrix.IdentityReadOnly,this.scene.getTransformMatrix(),this.cam.viewport.toGlobal(this.engine.getRenderWidth(),this.engine.getRenderHeight()));
     return {x:point.x*this.width/this.engine.getRenderWidth(),y:point.y*this.height/this.engine.getRenderHeight()};
@@ -168,7 +172,8 @@ export class FlightView{
     let inspectedHardpoint:TransformNode|undefined;
     const now=d.time??0,losses=d.losses??[];
     const wrecks=new Map<string,number>(),renderedWrecks=new Set<string>();
-    const shot=!yard&&!plot&&fr.ships.length?fleetCamera(fr,now,d.ship?.id??fr.ships[0].id,d.reduced,d.event,
+    const onboard=this.onboard=d.mode==='viewscreen'&&d.ship?bridgeCamera(fr,d.ship.id,d.screenTarget,d.screenFeed==='contact'):undefined;
+    const shot=!onboard&&!yard&&!plot&&fr.ships.length?fleetCamera(fr,now,d.ship?.id??fr.ships[0].id,d.reduced,d.event,
       {aspect:w/h,pan:this.pan,tilt:this.tilt,target:d.order?.target,losses}):undefined;
     if(shot&&!scene&&d.mode==='cinema'&&losses.length&&!d.reduced){
       this.origin={x:shot.x,y:shot.y};
@@ -177,6 +182,7 @@ export class FlightView{
     const visibleNodes=new Set<string>(yard?[currentHull]:[]);
     if(yard)void this.model(currentHull,'kestrel-'+d.fit!.size,d.fit);
     for(const p of fr.ships){
+      if(onboard?.eye.id===p.id)continue;
       const ship=d.state!.ships.find(s=>s.id===p.id)!;
       const loss=losses.find(e=>e.to===p.id);
       const age=wreckAge(p,loss,now);
@@ -230,6 +236,12 @@ export class FlightView{
       }else if(plot){
         cam.mode=Camera.ORTHOGRAPHIC_CAMERA;cam.setTarget(Vector3.Zero());cam.alpha=Math.PI/2;cam.beta=.0001;cam.radius=80;
         const half=this.scale/metersPerSceneUnit/2;cam.orthoLeft=-half;cam.orthoRight=half;cam.orthoTop=half*h/w;cam.orthoBottom=-half*h/w;
+      }else if(onboard){
+        const eye=this.point(onboard.eye),aim=this.point(onboard.aim);
+        eye.y=onboard.height/metersPerSceneUnit;
+        if(!onboard.pitch)aim.y=eye.y;
+        cam.mode=Camera.PERSPECTIVE_CAMERA;cam.fov=onboard.fov;
+        cam.setTarget(aim,false,false,true);cam.setPosition(eye);
       }else if(shot){
         cam.mode=Camera.PERSPECTIVE_CAMERA;cam.fov=battleFov;
         cam.setTarget(this.point(shot),false,false,true);
@@ -289,7 +301,17 @@ export class FlightView{
         c.font=this.readoutFont;c.fillStyle=BLUE;c.fillText('+16 s',labelX('+16 s',tipXY.x+8),Math.max(13,Math.min(h-4,tipXY.y-5)));
         c.font=labelFont;
         const focus=this.cachedPlan[Math.round((d.plotTime??0)*4)]??this.cachedPlan[0];
-        const center=ref(focus),mask=ship.fit.mounts[d.plotMount??(d.order.mount<0?0:d.order.mount)]?.mask??0,r=Math.min(w,h)*.24;
+        const bank=d.plotMount??(d.order.mount<0?0:d.order.mount);
+        const center=ref(focus),mount=ship.fit.mounts[bank],mask=mount?.type==='plasma'?255:mount?.mask??0,r=Math.min(w,h)*.24;
+        const contact=this.contactTrack[Math.round((d.plotTime??0)*4)];
+        if(contact&&mount){
+          const aim=ref(contact),override=d.order.banks?.[bank],fire=override??d.order;
+          const scheduled=(d.order.mount<0||d.order.mount===bank)&&fire.trigger==='time'&&fire.second===focus.t;
+          const label=(scheduled?(override?'Bank '+String.fromCharCode(65+bank):'Salvo'):'Preview')+' +'+focus.t+' s';
+          this.path([center,aim],'#dfc28c78',[3,5],1);
+          this.circle(aim,5,GOLD);this.circle(center,4,BLUE);
+          c.fillStyle=WHITE;c.fillText(label,labelX(label,aim.x+8),Math.max(15,Math.min(h-4,aim.y-14)));
+        }
         if(d.shieldPreview!==undefined){
           const start=-focus.a+d.shieldPreview*Math.PI/4;
           c.beginPath();c.arc(center.x,center.y,Math.min(r,44),start,start+Math.PI/4);
@@ -310,9 +332,10 @@ export class FlightView{
       if(!renderedWrecks.has(p.id))drawWreckContact(c,center,radius,heading,age);
       if(!d.reduced)drawRupture(c,center,radius,heading,age);
     }
-    if(plot||d.mode==='cinema'||wrecks.size){
+    if(plot||d.mode==='cinema'||onboard||wrecks.size){
       const labels:{left:number;right:number;y:number}[]=[];
       for(const p of fr.ships.filter(k=>k.status!=='away')){
+        if(onboard?.eye.id===p.id)continue;
         const wreck=wrecks.has(p.id);
         if(d.mode==='bridge'&&!wreck)continue;
         if(d.mode==='cinema'&&!d.reduced&&wreck&&(wrecks.get(p.id)??breakupDuration)<1.85)continue;
@@ -355,7 +378,7 @@ export class FlightView{
     if(!plot&&!yard&&d.ship){
       const selected=fr.ships.find(p=>p.id===(shot?.subject??d.ship!.id));
       const contact=fr.ships.find(p=>p.id===(shot?.other??d.order?.target));
-      if(selected&&contact){c.font=this.readoutFont;c.fillStyle=WHITE;c.fillText(selected.id+'  /  '+contact.id+'    '+(Math.hypot(selected.x-contact.x,selected.y-contact.y)/1000).toFixed(2)+' km',16,24);}
+      if(!onboard&&selected&&contact){c.font=this.readoutFont;c.fillStyle=WHITE;c.fillText(selected.id+'  /  '+contact.id+'    '+(Math.hypot(selected.x-contact.x,selected.y-contact.y)/1000).toFixed(2)+' km',16,24);}
       if(d.replay&&!d.reduced){
         for(const e of d.replay.events){
           const age=now-e.t;if(age<0||age>1.25||e.kind!=='launch'&&(e.kind!=='hit'||wrecks.has(e.to)))continue;
@@ -378,7 +401,9 @@ export class FlightView{
       if(age<0||age>duration||e.kind!=='hit')continue;
       const a=fr.ships.find(p=>p.id===e.from),b=fr.ships.find(p=>p.id===e.to);if(!a||!b)continue;
       let p=this.coords(e.impactFrom??a,d);const q=this.coords(b,d);
-      if(!plot&&e.mount!==undefined&&scene&&cam){const root=this.nodes.get(a.id+'@0'),group=root?.getChildTransformNodes(true).find(n=>n.name==='Mounted banks'),socket=group?.getChildTransformNodes(true)[e.mount];
+      if(onboard?.eye.id===a.id)p={x:w*.5,y:h};
+      if(onboard?.eye.id===b.id){q.x=w*.5;q.y=h;}
+      if(!plot&&onboard?.eye.id!==a.id&&e.mount!==undefined&&scene&&cam){const root=this.nodes.get(a.id+'@0'),group=root?.getChildTransformNodes(true).find(n=>n.name==='Mounted banks'),socket=group?.getChildTransformNodes(true)[e.mount];
         if(socket)p=Vector3.Project(socket.getAbsolutePosition(),Matrix.IdentityReadOnly,scene.getTransformMatrix(),cam.viewport.toGlobal(w,h));}c.globalAlpha=Math.max(.08,1-age/duration);
       if(!d.reduced){c.shadowBlur=11;c.shadowColor='#ffb86c';}const rail=e.weapon==='railgun';
       this.path([p,q],rail?'#c4eaff':'#ffe1a0',rail?[8,5]:[],rail?1:2);if(!rupture)this.circle(q,6+age*28,GOLD);c.shadowBlur=0;c.globalAlpha=1;

@@ -37,7 +37,7 @@ html,body { height:100%; overflow:clip; }
 .roster-option[aria-pressed=true] small { color:var(--gold); }
 .roster-links { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; padding-top:clamp(10px,2vh,22px); }
 .roster-links button,.roster-more { min-height:32px; padding:5px 7px; font-size:12px; }
-.roster-links .resume-local { grid-column:1 / -1; width:100%; padding-inline:12px; }
+.roster-links .roster-wide { grid-column:1 / -1; width:100%; padding-inline:12px; }
 .roster-picker,.roster-more { display:none; }
 .mission-stage { grid-area:briefing; position:relative; isolation:isolate; min-height:0; min-width:0; display:flex; flex-direction:column; justify-content:flex-end; }
 .mission-art { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:66% center; z-index:-2; }
@@ -73,6 +73,18 @@ html,body { height:100%; overflow:clip; }
 dialog[open] { display:flex; flex-direction:column; height:min(650px,88dvh); max-height:calc(100dvh - 12px); overflow:clip; }
 .sheet-head { flex:none; }
 .sheet-footer { flex:none; padding-top:12px; border-top:1px solid var(--line); }
+.personal-voices { min-width:0; margin:1rem 0 0; padding:.85rem; border:1px solid var(--line); display:grid; gap:.8rem; }
+.personal-voices legend { padding:0 .35rem; color:var(--gold); font-weight:600; }
+.personal-voices p,.personal-voices small,.voice-preview small { margin:0; font-size:.875rem; line-height:1.45; }
+.personal-voices .field { min-width:0; margin:0; }
+.voice-pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(11rem,100%),1fr)); gap:.65rem; }
+.voice-form,.voice-key-actions,.voice-preview,.voice-feedback { display:flex; align-items:center; flex-wrap:wrap; gap:.55rem; }
+.voice-form { align-items:flex-end; }
+.voice-form .field { flex:1 1 11rem; }
+.voice-preview { margin:.5rem 0; }
+.personal-voices .voice-preview { margin:0; }
+.voice-key-actions { justify-content:space-between; border-top:1px solid var(--line); padding-top:.65rem; }
+.voice-key-actions small,.voice-preview small { color:var(--muted); }
 .dialog-links { display:grid; }
 @media (max-height:680px) {
   .mission-rail { padding:12px; }
@@ -365,6 +377,8 @@ dialog:has(.ship-references) { width:min(780px,calc(100% - 26px)); }
 
 @media (max-width:720px) {
   .mast { column-gap:4px; padding-inline:10px; }
+  .mast nav { gap:.35rem; }
+  .mast nav button { white-space:nowrap; }
   .mast .brand { font-size:clamp(.9375rem,4.75vw,1.4375rem); gap:4px; }
   .mast .insignia { width:25px; height:25px; }
   .mast .audio-mix { padding-inline:4px; }
@@ -372,10 +386,18 @@ dialog:has(.ship-references) { width:min(780px,calc(100% - 26px)); }
   .field input:not([type=range]),.field select { font-size:1rem; }
 }
 .events time { flex:none; }
+@media (max-width:720px) and (min-height:521px) {
+  .mast nav,.mast nav button { min-height:44px; }
+}
 @media (min-width:721px) and (max-width:940px) and (min-height:521px) {
   .battle-grid { grid-template-columns:minmax(0,1.35fr) minmax(0,.85fr); }
   .mast { gap:16px; padding-inline:16px; }
+  .mast nav { gap:clamp(.375rem,1vw,.875rem); }
   .mast .brand { font-size:clamp(1.25rem,3vw,1.625rem); }
+}
+@media (min-width:721px) and (max-width:840px) {
+  .mast .sound-label { display:none; }
+  .mast nav button { white-space:nowrap; }
 }
 @media (max-height:520px) {
   .battle .replay-panel { overflow-y:auto; }

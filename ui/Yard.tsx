@@ -1,3 +1,4 @@
+import {facings as shieldFacings,FiringRange} from './FiringRange.tsx';
 import {HullStudio} from './HullStudio.tsx';
 import {ScrollPanel} from './ScrollPanel.tsx';
 import type {ComponentChildren} from 'preact';
@@ -9,10 +10,7 @@ import {Field,Viewport} from './shared.tsx';
 
 const fittingTabs = ['Systems','Mounts','Shields'] as const;
 type FittingTab = typeof fittingTabs[number];
-const shieldFacings = [
-  'starboard bow','forward starboard side','aft starboard side','starboard stern',
-  'port stern','aft port side','forward port side','port bow'
-];
+
 
 function FittingPanel({name,active,children}:{name:FittingTab;active:FittingTab;children:ComponentChildren}){
   return <section class="scroll-panel fitting-panel" id={`yard-panel-${name}`} role="tabpanel"
@@ -22,6 +20,7 @@ function FittingPanel({name,active,children}:{name:FittingTab;active:FittingTab;
 export function Yard({library,save,initial,back,reduced,testRefit,refitSize}:{testRefit?:(b:Blueprint)=>void;refitSize?:number;library:Blueprint[];save:(b:Blueprint)=>void;initial:Blueprint;back:()=>void;reduced:boolean}){
   const [b,set]=useState(clone(initial)),[tab,tabTo]=useState<FittingTab>('Systems'),[cut,toggle]=useState(false),[message,note]=useState(''),[zoom,setZoom]=useState(1);
   const [studio,showStudio]=useState(false);
+  const [rangeOpen,openRange]=useState(false);
   const modelAction=b.photoHull?'Edit custom model':'Create or import ship model';
   const [viewReset,resetView]=useState(0);
   const zoomBy=(factor:number)=>setZoom(current=>Math.max(.65,Math.min(3,current*factor)));
@@ -57,8 +56,8 @@ export function Yard({library,save,initial,back,reduced,testRefit,refitSize}:{te
   const stat=(name:string,value:number,prior:number,units:string,digits=0)=><div class="stat"><small>{name}</small><strong>{value.toFixed(digits)} <em>{units}</em></strong>{Math.abs(value-prior)>.001&&<span class="delta">{value>prior?'+':''}{(value-prior).toFixed(digits)}</span>}</div>;
   return <main class="workpage" data-pane={pane}><div class="page-title"><div><small class="eyebrow">Fleet engineering</small><h1>Shipyard</h1></div><button class="ghost" onClick={back}>Return to operations ↗</button></div>
     <div class="pane-switch" aria-label="Shipyard view">{['Hull','Specifications','Blueprint'].map(x=><button aria-pressed={pane===x} onClick={()=>setPane(x)}>{x}</button>)}</div>
-    <div class="yard-grid"><section class="visual-card"><div class="visual-head"><span class="live-dot"/>Orbital drydock <span class="right mono">Berth 03 / {hulls[b.size]}</span></div>
-      <div class="yard-view"><Viewport data={{mode:'yard',fit:b,inspection:tab==='Systems'?hardpoint[system]:tab==='Mounts'?'Turret ring':undefined,inspectionLabel:tab==='Mounts'?'Weapon mounts':modules[system].label,cutaway:cut,side:0,reduced,zoom,zoomBy,viewReset,quality:'high'}}/><div class="view-tools">{!b.photoHull&&<button onClick={()=>toggle(!cut)} aria-pressed={cut}>Hull cutaway {cut?'on':'off'}</button>}<button aria-label="Zoom out" disabled={zoom<=.65} onClick={()=>zoomBy(1/1.25)}>−</button><button class="mono" aria-label="Reset inspection view" title="Reset zoom and orbit" onClick={()=>{setZoom(1);resetView(n=>n+1);}}>{Math.round(zoom*100)}%</button><button aria-label="Zoom in" disabled={zoom>=3} onClick={()=>zoomBy(1.25)}>+</button></div></div>
+    <div class="yard-grid"><section class="visual-card"><div class="visual-head"><span class="live-dot"/>{rangeOpen?'Practice range':'Orbital drydock'} <span class="right mono">Berth 03 / {hulls[b.size]}</span></div>
+      <div class={'yard-view'+(rangeOpen?' range-open':'')}>{rangeOpen?<FiringRange fit={b} base={base} reduced={reduced} close={()=>openRange(false)}/>:<><Viewport data={{mode:'yard',fit:b,inspection:tab==='Systems'?hardpoint[system]:tab==='Mounts'?'Turret ring':undefined,inspectionLabel:tab==='Mounts'?'Weapon mounts':modules[system].label,cutaway:cut,side:0,reduced,zoom,zoomBy,viewReset,quality:'high'}}/><div class="view-tools"><button onClick={()=>openRange(true)}>Firing range</button>{!b.photoHull&&<button onClick={()=>toggle(!cut)} aria-pressed={cut}>Hull cutaway {cut?'on':'off'}</button>}<button aria-label="Zoom out" disabled={zoom<=.65} onClick={()=>zoomBy(1/1.25)}>−</button><button class="mono" aria-label="Reset inspection view" title="Reset zoom and orbit" onClick={()=>{setZoom(1);resetView(n=>n+1);}}>{Math.round(zoom*100)}%</button><button aria-label="Zoom in" disabled={zoom>=3} onClick={()=>zoomBy(1.25)}>+</button></div></>}</div>
       <ScrollPanel label="Hull details"><div class="ship-caption"><small class="eyebrow">{hulls[b.size]} / Tech {b.tech}</small><h2>{b.name||'Unnamed hull'}</h2></div>
       <div class="stats">{stat('Installed thrust',s.thrust/1000,prev.thrust/1000,'kN')}{stat('Acceleration',s.accel,prev.accel,'m/s²',2)}{stat('Delta-v',s.dv,prev.dv,'m/s')}{stat('Power',s.power,prev.power,'PU')}{stat('Wet mass',(s.dry+s.fuel)/1000,(prev.dry+prev.fuel)/1000,'t',1)}{stat('Propellant',s.fuel/1000,prev.fuel/1000,'t',1)}{stat('Dry mass',s.dry/1000,prev.dry/1000,'t',1)}{stat('Free volume',v.free,volume(base).free,'sectors',2)}</div>
       {tab==='Systems'&&<div class="fitting-detail"><strong>{modules[system].label}</strong><p>{b.units[system]} installed · {b.units[system]*modules[system].cost} sectors · {(b.units[system]*modules[system].cost*1.65).toFixed(1)} t installed dry mass</p>{system==='drive'&&<small>Full thrust requires {2*b.units.drive} maneuver power.</small>}{system==='rack'&&<Field name="Heavy seekers in magazine"><input type="number" min={0} max={2*b.units.rack} value={b.heavySeekers??0} onInput={e=>edit(x=>x.heavySeekers=Math.max(0,Math.min(x.units.rack*2,Math.floor(+e.currentTarget.value))))}/><small>{4*b.units.rack-2*(b.heavySeekers??0)} light seekers · each heavy occupies two slots</small></Field>}{system==='tank'&&<small>{s.fuel.toLocaleString()} kg usable propellant.</small>}</div>}</ScrollPanel></section>
@@ -107,7 +106,7 @@ export function Yard({library,save,initial,back,reduced,testRefit,refitSize}:{te
             </div>;
           })}
         </FittingPanel>
-        <FittingPanel name="Mounts" active={tab}>
+        <FittingPanel name="Mounts" active={tab}><button class="text-button" onClick={()=>{openRange(true);setPane('Hull');}}>Test this loadout in the firing range ↗</button>
           {b.mounts.length>0&&<p class="fitting-description dial-guide">Switch sectors on to set where each weapon can fire.</p>}
           <div class="mount-grid">{b.mounts.map((m,i)=>{
             const name='Mount '+String.fromCharCode(65+i);

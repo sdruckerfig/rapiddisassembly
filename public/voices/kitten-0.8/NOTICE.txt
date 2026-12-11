@@ -1,0 +1,11 @@
+Kitten TTS Nano 0.8 int8 by KittenML / Stellon Labs
+Licensed under Apache License 2.0. See LICENSE.txt.
+Source: https://huggingface.co/KittenML/kitten-tts-nano-0.8-int8/tree/84781d74e29ee25217551556398b42f80593a813
+
+model.onnx is the original kitten_tts_nano_v0_8.onnx.
+SHA-256: f7b0afcbee92870b32b8e0276d855b954dc25470c9f051b376ac7eee537c76fc
+The six .f32 files contain the original 400 x 256 little-endian float32
+style tables from voices.npz with the NumPy headers removed.
+Original voices.npz SHA-256: 8aa7cee235abb0739cb51e6559685f65a4dacd95568833d05699b1633f519b3f
+Bella: expr-voice-2-f. Bruno: expr-voice-3-m. Hugo: expr-voice-4-m.
+Leo: expr-voice-5-m. Luna: expr-voice-3-f. Rosie: expr-voice-4-f.

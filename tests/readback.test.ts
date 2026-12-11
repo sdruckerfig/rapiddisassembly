@@ -54,56 +54,47 @@ test('firing, weapons power and helm orders reach their respective officers',()=
   assert.equal(orderStation('repeat last transmission'),'comms');
 });
 
-test('radio waits for a local English voice, reads the original hail, and cancels cleanly',async t=>{
+test('the dedicated voice reads the original message and cancels without advancing',async()=>{
   const {speakRadio}=await import('../ui/crew-audio.ts');
-  const events=new EventTarget();
-  const voices=[{lang:'en-US',localService:false}],clips:{text:string;voice?:unknown}[]=[];
-  let cancels=0;
-  const synth=Object.assign(events,{getVoices:()=>voices,speak:(line:{text:string})=>clips.push(line),cancel:()=>cancels++});
-  const globals={window:{speechSynthesis:synth},SpeechSynthesisUtterance:class {text:string;constructor(text:string){this.text=text;}}};
-  for(const [key,value] of Object.entries(globals)){
-    const original=Object.getOwnPropertyDescriptor(globalThis,key);
-    Object.defineProperty(globalThis,key,{configurable:true,value});
-    t.after(()=>{if(original)Object.defineProperty(globalThis,key,original);else Reflect.deleteProperty(globalThis,key);});
-  }
-  let finished=0;
-  const stop=speakRadio('Nice parking, captain.',error=>{assert.equal(error,undefined);finished++;});
-  assert.equal(clips.length,0);
-  voices.push({lang:'en_US',localService:true});events.dispatchEvent(new Event('voiceschanged'));
-  assert.equal(clips[0].text,'Nice parking, captain.');assert.equal(clips[0].voice,voices[1]);
-  events.dispatchEvent(new Event('voiceschanged'));assert.equal(clips.length,1);
-  stop();stop();assert.equal(finished,1);assert.equal(cancels,1);
+  const events:string[]=[];
+  const stop=speakRadio('Bank A ready.',(error,complete)=>{assert.equal(error,undefined);events.push(complete?'complete':'stop');},
+    ()=>events.push('playing'),'weapons',async(text,signal,start,station)=>{
+      assert.equal(station,'weapons');assert.equal(text,'Bank A ready.');start();
+      await new Promise<void>(resolve=>signal.addEventListener('abort',()=>resolve(),{once:true}));
+    });
+  stop();stop();await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(events,['playing','stop']);
 });
 
-test('a native voice that ends silently plays the recorded hail through the offline radio',async t=>{
-  const {speakRadio}=await import('../ui/crew-audio.ts');
-  const synth=Object.assign(new EventTarget(),{getVoices:()=>[{lang:'en-US',localService:true}],
-    speak:(line:SpeechSynthesisUtterance)=>line.onend?.call(line,{} as SpeechSynthesisEvent),cancel:()=>{}});
-  for(const [key,value] of Object.entries({window:{speechSynthesis:synth},SpeechSynthesisUtterance:class {}})){
-    const original=Object.getOwnPropertyDescriptor(globalThis,key);
-    Object.defineProperty(globalThis,key,{configurable:true,value});
-    t.after(()=>{if(original)Object.defineProperty(globalThis,key,original);else Reflect.deleteProperty(globalThis,key);});
-  }
-  const hail='Nice parking, captain.',events:string[]=[];
-  await new Promise<void>(resolve=>{
-    speakRadio(hail,(error,completed)=>{assert.equal(error,undefined);assert.ok(completed);events.push('complete');resolve();},
-      ()=>events.push('playing'),'rival',async(text,signal,onAir,speaker)=>{
-        assert.equal(text,hail);assert.equal(signal.aborted,false);assert.equal(speaker,'rival');onAir();
-      });
-  });
-  assert.deepEqual(events,['playing','complete']);
+test('a device fallback excludes novelty and remote voices regardless of browser order',async()=>{
+  const {naturalVoice}=await import('../ui/crew-audio.ts');
+  const voice=(name:string,localService=true)=>({name,localService,lang:'en-US'} as SpeechSynthesisVoice);
+  const bad=[voice('Bells'),voice('Bad News'),voice('Google US English',false)];
+  assert.equal(naturalVoice(bad,'weapons'),undefined);
+  const daniel=voice('Daniel (Enhanced)'),ava=voice('Ava (Premium)');
+  assert.equal(naturalVoice([...bad,ava,daniel],'weapons'),daniel);
+  assert.equal(naturalVoice([daniel,...bad,ava],'navigator'),ava);
 });
 
-test('the bundled radio voice produces audible English speech on device',async()=>{
-  const {synthesizeRadio}=await import('../ui/radio-synthesis.ts');
-  const module=await WebAssembly.compile(await readFile(new URL(import.meta.resolve('@echogarden/flite-wasi'))));
-  const text='Still flailing about, Kestrel? Nice parking, captain.';
-  const wave=await synthesizeRadio(module,text);
-  const view=new DataView(wave),samples=new Int16Array(wave,44);
-  assert.equal(new TextDecoder().decode(new Uint8Array(wave,0,4)),'RIFF');
-  assert.ok(samples.length>view.getUint32(24,true)*1.5);
-  assert.ok(samples.some(s=>Math.abs(s)>1500));
-  assert.notDeepEqual(wave,await synthesizeRadio(module,text,'comms'));
+test('the bundled model renders distinct weapons and rival voices and speaks telemetry',async()=>{
+  const {speechPhrases,synthesizePhrase,voiceCast,voiceSampleRate}=await import('../ui/crew-voice-model.ts');
+  const {env,InferenceSession}=await import('onnxruntime-web/wasm');
+  assert.deepEqual(speechPhrases('Mount A: 75%. Bank B fires at 8.5 s.'),['Mount Alpha: 75 percent.','Bank Bravo fires at 8.5 seconds.']);
+  assert.equal(new Set(Object.values(voiceCast).map(v=>v.name)).size,Object.keys(voiceCast).length);
+  env.wasm.numThreads=1;
+  env.wasm.wasmBinary=await readFile(new URL(import.meta.resolve('onnxruntime-web/ort-wasm-simd-threaded.wasm')));
+  const root=new URL('../public/voices/kitten-0.8/',import.meta.url);
+  const model=await InferenceSession.create(await readFile(new URL('model.onnx',root)),{executionProviders:['wasm']});
+  try{
+    const outputs:Float32Array[]=[];
+    for(const station of ['weapons','rival'] as const){
+      const {name,speed}=voiceCast[station],file=await readFile(new URL(name+'.f32',root));
+      const wave=await synthesizePhrase(model,new Float32Array(file.buffer,file.byteOffset,file.byteLength/4),'Bank Alpha ready.',speed);
+      assert.ok(wave.length>voiceSampleRate*.5&&wave.some(n=>Math.abs(n)>.08));
+      outputs.push(wave);
+    }
+    assert.notDeepEqual(outputs[0],outputs[1]);
+  }finally{await model.release();}
 });
 
 test('crew playback waits for each officer, supports gesture retry, and cancels the remaining queue',async t=>{
